@@ -1,48 +1,26 @@
 # Sing-Box-Pro
 
-Sing-Box 一键管理脚本（20 节点：直连 10 + WARP 10），由 Sing-Box-Plus v4.8.0 行为等价重构而来。
-**所有外部资源地址（下载地址、API 端点、依赖仓库、安装包源）统一指向本仓库。**
+🚀 Sing-Box-Pro 一键管理脚本（20 节点：直连 10 + WARP 10）
 
-- 仓库：<https://github.com/tulkun001/Sing-Box-Pro>
-- 主脚本：`sing-box-pro.sh`
-- 一键入口：`install.sh`
-- 镜像资产清单：`docs/MIRROR.md`
-- 变更说明：`docs/CHANGES.md`
+开箱即用 20 个节点（直连 10 + WARP 10），含端口一键切换、BBR 加速、分享链接导出等。
 
-## 仓库可见性
+## 支持系统
 
-本仓库为 **Public（公开）**，安装与下载**不需要任何令牌**，直接匿名 `curl` 即可。
+✅ Debian 11+ / Ubuntu 20.04+ / CentOS Stream 9+ / Rocky 9+ / AlmaLinux 9+ / Fedora 38+（dnf 分支）
 
-脚本仍内置了一层"令牌通道"作为兜底（`SBP_GH_TOKEN` 环境变量 → `/opt/sing-box/gh_token` → `/var/lib/sing-box-plus/gh_token`）：
-只有当你把仓库改回 Private 时才需要它——此时直链会 404，脚本会自动改用
-`api.github.com/repos/.../contents`（`Accept: application/vnd.github.raw`）与 `releases/assets/<id>` 取数，
-资源地址本身不变。对应令牌只需 `Contents: Read`。
-
-## 一键安装
+## 📥 一键安装
 
 ```bash
 curl -fsSL -o install.sh https://raw.githubusercontent.com/tulkun001/Sing-Box-Pro/main/install.sh && bash install.sh
 ```
 
-或者直接拉主脚本：
-
-```bash
-curl -fsSL -o sing-box-pro.sh https://raw.githubusercontent.com/tulkun001/Sing-Box-Pro/main/sing-box-pro.sh && bash sing-box-pro.sh
-```
-
-或
-
-```bash
-wget -O install.sh https://raw.githubusercontent.com/tulkun001/Sing-Box-Pro/main/install.sh && bash install.sh
-```
-
-装完后可反复进入管理菜单：
+装完后可进入管理菜单：
 
 ```bash
 bash sing-box-pro.sh
 ```
 
-## 功能菜单
+## 🧭 功能菜单
 
 ```
 🚀 Sing-Box-Pro 管理脚本 v4.8.0-pro.1 🚀
@@ -57,6 +35,25 @@ bash sing-box-pro.sh
   8) 卸载
   0) 退出
 ```
+
+## 🚦 使用步骤
+
+1. **首次运行脚本 → `1) 安装/部署（20 节点）`**
+   - 自动安装 sing-box / jq / curl 等依赖
+   - 自动生成凭据与证书、WARP 出站，写入 `config.json`
+   - 自动注册 systemd 并启动
+2. **查看分享链接 → `2) 查看分享链接（IPv4）` / `6) 查看分享链接（IPv6）`**
+   - 直连 10 与 WARP 10 分组输出
+   - 可直接导入到 v2rayN / sing-box / Shadowrocket / Mihomo 等
+3. **更换端口 → `4) 一键更换所有端口`**
+   - 20 个端口全部生成不冲突的新端口
+   - 自动重写 `config.json` + 放行端口 + 重启服务
+   - （已修复）一次回车即可返回主菜单
+4. **开启 BBR → `5) 一键开启 BBR`**
+   - 自动检测并设置 `fq + bbr`，提高拥塞控制与队列质量
+5. **重启服务 → `3) 重启服务`**
+6. **卸载 → `8) 卸载`**
+   - 停止服务、移除 systemd、保留数据目录（如需全清自行删除 `/opt/sing-box`）
 
 ## 部署的 20 个节点
 
@@ -76,16 +73,6 @@ WARP 10：同上 10 种，出站走 Cloudflare WARP（`warp-cli` proxy 模式，
 | wgcf（历史兼容） | `wgcf` | 本仓库 Release tag `wgcf` |
 | cloudflare-warp | `warp` | 本仓库 Release tag `warp`（.deb / .rpm） |
 
-可用环境变量覆盖：
-
-```bash
-SINGBOX_TAG=v1.13.7 bash sing-box-pro.sh     # 换 sing-box 版本
-SBP_REPO_OWNER=xxx SBP_REPO_NAME=yyy SBP_BRANCH=main bash sing-box-pro.sh   # 换仓库
-SBP_SKIP_DEPS=1 / SBP_FORCE_DEPS=1 / SBP_BIN_ONLY=1 / SBP_SOFT=1            # 依赖策略
-SBP_PUBLIC_IP=1.2.3.4 / SBP_PUBLIC_IP6=2001:db8::1                          # 覆盖分享链接里的 IP
-SBP_WARP_TRACE_URL=...                                                      # 可选 WARP 深检
-```
-
 ## 文件与目录（部署后）
 
 | 路径 | 说明 |
@@ -100,10 +87,6 @@ SBP_WARP_TRACE_URL=...                                                      # �
 | `/opt/sing-box/warp.env` | WARP 关键参数（历史兼容） |
 | `/opt/sing-box/wgcf/` | wgcf 账号与 profile（历史保留） |
 | `/var/lib/sing-box-plus/` | 引导模块工作目录（保持原名以兼容已有安装） |
-
-## 支持系统
-
-Debian 11+ / Ubuntu 20.04+ / CentOS Stream 9+ / Rocky 9+ / AlmaLinux 9+ / Fedora 38+（dnf 分支）
 
 ## 端口放行
 
