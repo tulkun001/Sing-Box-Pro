@@ -84,7 +84,7 @@
 | 本地 `bash -n`（Git Bash 5.x） | 通过（exit 0） |
 | 服务器 `bash -n`（Ubuntu 22.04 bash 5.1） | 通过 |
 | 全文第三方 URL 残留扫描 | 0 处（仅剩 `tulkun001/Sing-Box-Pro` 派生的 3 条基址与 1 条注释） |
-| 行数 | 1309 → 1461（+152 行：地址块、私有仓库通道、兜底、提示函数） |
+| 行数 | 1309 → 1479（+170 行：地址块、私有仓库通道、兜底、提示函数） |
 
 ## 9. 私有仓库（Private）下载通道
 
@@ -122,4 +122,34 @@
 | `curl https://raw.githubusercontent.com/…/main/install.sh`（匿名） | `HTTP 404`（确认私有） |
 | `api…/releases`（带令牌） | `HTTP 200`，`[]`（尚未上传 Release 资产） |
 | `bash -n` 本地 / 服务器 | 均 exit 0，服务器侧 sha256 与本地一致 |
-| 行数 | 1388 → 1461（+73 行） |
+| 行数 | 1388 → 1479（+91 行） |
+
+## 10. 镜像资产落地（4 个 Release）
+
+已把 4 组上游资产镜像进本仓库，脚本的二进制模式与 WARP 安装现在都有真实来源：
+
+| Release tag | 资产数 | 上游来源 |
+|---|---|---|
+| `v1.13.7` | 4（amd64/arm64/armv7/386 tar.gz） | SagerNet/sing-box v1.13.7 |
+| `jq-1.7.1` | 4（armv7 用上游 armhf，386 用 i386，已改名） | jqlang/jq 1.7.1 |
+| `wgcf` | 4 | ViRb3/wgcf v2.3.1 |
+| `warp` | 4（deb×2 + rpm×2，el10 构建） | pkg.cloudflareclient.com 2026.8.2115.0 |
+
+同步修了 `sbp_head_ok()`：私有仓库下 `github.com/.../releases/download/...` 的 HEAD 恒失败，
+改为先试匿名 HEAD，失败后查 `releases/tags/<tag>` 的资产清单判存在性（raw 用 `contents` API 的 `-r 0-0` range 请求）。
+
+**端到端实测**（服务器 + 私有仓库 + 令牌）：
+
+| 测试 | 结果 |
+|---|---|
+| 匿名 raw 拉 README.md | 失败（符合私有仓库预期） |
+| `sbp_fetch` 取 `sing-box-1.13.7-linux-amd64.tar.gz` | 23,458,437 B，解包后 `sing-box version 1.13.7` / go1.25.8 linux/amd64 |
+| `sbp_head_ok` 探测 Release 资产 | 通过 |
+| `sbp_fetch` 取 `jq-linux-amd64` | `jq-1.7.1` |
+| `sbp_fetch` 取 `cloudflare-warp_amd64.deb` | 74,937,866 B，`Package: cloudflare-warp / Version: 2026.8.2115.0` |
+| `sbp_api_get "/releases"` | 返回 4 个 tag |
+
+**上传通道的坑（已绕过，留档）**：`uploads.github.com` 在本机出口上用
+`curl --data-binary` + `Content-Type: application/octet-stream` 会被判 `400 Multipart form data required`，
+改用 `-F` multipart 又报 `422 Bad Size`；最终用 `tools/gh-upload.py`（Python 直发 raw body）稳定 201。
+`tools/mirror-upload.sh` 已封装「下载 → 校验 → 建 tag → 上传 → 回读」全流程，可重跑。

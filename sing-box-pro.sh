@@ -92,13 +92,31 @@ sbp_api_get() { # 用法：sbp_api_get </releases/tags/v1.13.7> → 输出 JSON�
       -H "X-GitHub-Api-Version: 2022-11-28" "${SBP_API_BASE}${path}"
   fi
 }
-sbp_head_ok() { # 用法：sbp_head_ok <URL> → 资产是否可下载（私有仓库带 Token 探测）
-  local url="$1" t; t="$(sbp_gh_token)"
-  if [ -n "$t" ]; then
-    curl -fsI --connect-timeout 8 -H "Authorization: Bearer ${t}" "$url" >/dev/null 2>&1
-  else
-    curl -fsI --connect-timeout 8 "$url" >/dev/null 2>&1
-  fi
+sbp_head_ok() { # 用法：sbp_head_ok <URL> → 资产是否可下载（私有仓库走 API 判定，HEAD 对私有 raw/release 不可靠）
+  local url="$1" t rest owner repo branch path tag asset id
+  curl -fsI --connect-timeout 8 "$url" >/dev/null 2>&1 && return 0
+  t="$(sbp_gh_token)"; [ -n "$t" ] || return 1
+  case "$url" in
+    https://github.com/*/releases/download/*)
+      rest="${url#https://github.com/}"
+      owner="${rest%%/*}"; rest="${rest#*/}"; repo="${rest%%/*}"
+      tag="${url#*/releases/download/}"; tag="${tag%%/*}"
+      asset="${url##*/}"
+      id="$(sbp_api_get "/releases/tags/${tag}" 2>/dev/null | jq -r --arg a "$asset" '.assets[]?|select(.name==$a)|.id' 2>/dev/null | head -n1)"
+      { [ -n "$id" ] && [ "$id" != "null" ]; }
+      ;;
+    https://raw.githubusercontent.com/*)
+      rest="${url#https://raw.githubusercontent.com/}"
+      owner="${rest%%/*}"; rest="${rest#*/}"
+      repo="${rest%%/*}";  rest="${rest#*/}"
+      branch="${rest%%/*}"; path="${rest#*/}"
+      curl -fsSL -r 0-0 -o /dev/null --connect-timeout 8 \
+        -H "Authorization: Bearer ${t}" -H "Accept: application/vnd.github.raw" \
+        -H "X-GitHub-Api-Version: 2022-11-28" \
+        "https://api.github.com/repos/${owner}/${repo}/contents/${path}?ref=${branch}" 2>/dev/null
+      ;;
+    *) return 1 ;;
+  esac
 }
 sbp_fetch() { # 用法：sbp_fetch <URL> <OUT>；先匿名直取，失败且本地有 Token 时自动切 GitHub API
   local url="$1" out="$2" t rest owner repo branch path tag asset id

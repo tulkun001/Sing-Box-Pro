@@ -15,55 +15,83 @@ SBP_BRANCH=main   # 也可用环境变量 SBP_BRANCH 覆盖
 - Raw 基址：`https://raw.githubusercontent.com/<OWNER>/<NAME>/<BRANCH>/<PATH>`
 - API 基址：`https://api.github.com/repos/<OWNER>/<NAME>/...`
 
+## 0. 仓库可见性与令牌
+
+本仓库当前是 **Private**。私有仓库的 raw 与 release 资产对匿名请求一律 404，
+因此脚本需要一枚只读令牌（`Contents: Read` 即可）：
+
+```bash
+install -d -m 700 /opt/sing-box
+printf '%s' 'gho_xxxxxxxx' > /opt/sing-box/gh_token && chmod 600 /opt/sing-box/gh_token
+```
+
+读取优先级：`SBP_GH_TOKEN` 环境变量 → `/opt/sing-box/gh_token` → `/var/lib/sing-box-plus/gh_token`。
+有令牌时，脚本对 raw 走 `contents` API（`Accept: application/vnd.github.raw`），
+对 Release 资产走 `releases/tags/<tag>` → `releases/assets/<id>`（`Accept: application/octet-stream`）。
+仓库转 Public 后删掉令牌文件即可，脚本无需改动。
+
 ---
 
-## 1) Release tag `v1.13.7`（sing-box 本体）
+## 1. Release tag `v1.13.7`（sing-box 本体，来自上游 v1.13.7）
 
-| 资产名 | 用途 |
-|---|---|
-| `sing-box-1.13.7-linux-amd64.tar.gz` | x86_64 |
-| `sing-box-1.13.7-linux-arm64.tar.gz` | aarch64 |
-| `sing-box-1.13.7-linux-armv7.tar.gz` | armv7（armv6 回退到它） |
-| `sing-box-1.13.7-linux-386.tar.gz` | i386/i686 |
+| 资产名 | 大小 | 用途 |
+|---|---|---|
+| `sing-box-1.13.7-linux-amd64.tar.gz` | 23,458,437 B | x86_64 |
+| `sing-box-1.13.7-linux-arm64.tar.gz` | 21,757,827 B | aarch64 |
+| `sing-box-1.13.7-linux-armv7.tar.gz` | 18,036,617 B | armv7（armv6 回退到它） |
+| `sing-box-1.13.7-linux-386.tar.gz` | 18,362,633 B | i386/i686 |
 
 也接受 `*.tar.xz` / `*.zip`，脚本按 `sing-box-*-linux-<arch>.<ext>` 正则匹配资产名。
 
-## 2) Release tag `jq-1.7.1`（jq 静态二进制兜底）
+## 2. Release tag `jq-1.7.1`（jq 静态二进制兜底，来自 jqlang/jq 1.7.1）
 
-| 资产名 |
-|---|
-| `jq-linux-amd64` |
-| `jq-linux-arm64` |
-| `jq-linux-armv7` |
-| `jq-linux-386` |
+| 资产名 | 大小 | 上游来源 |
+|---|---|---|
+| `jq-linux-amd64` | 2,319,424 B | `jq-linux-amd64` |
+| `jq-linux-arm64` | 1,709,616 B | `jq-linux-arm64` |
+| `jq-linux-armv7` | 1,324,676 B | `jq-linux-armhf`（改名） |
+| `jq-linux-386` | 2,111,236 B | `jq-linux-i386`（改名） |
 
 Raw 兜底路径（tag 找不到时用）：`bin/jq-linux-<arch>`
 
-## 3) Release tag `wgcf`（历史兼容，仅旧 wgcf 分支用）
+## 3. Release tag `wgcf`（历史兼容，来自 ViRb3/wgcf v2.3.1）
 
-| 资产名 |
-|---|
-| `wgcf_linux_amd64` |
-| `wgcf_linux_arm64` |
-| `wgcf_linux_armv7` |
-| `wgcf_linux_386` |
-
-## 4) Release tag `warp`（cloudflare-warp 安装包镜像）
-
-| 资产名 | 用途 |
+| 资产名 | 大小 |
 |---|---|
-| `cloudflare-warp_amd64.deb` | Debian/Ubuntu x86_64 |
-| `cloudflare-warp_arm64.deb` | Debian/Ubuntu arm64 |
-| `cloudflare-warp_amd64.rpm` | RHEL/CentOS x86_64 |
-| `cloudflare-warp_arm64.rpm` | RHEL/CentOS arm64 |
+| `wgcf_linux_amd64` | 14,987,424 B |
+| `wgcf_linux_arm64` | 13,959,328 B |
+| `wgcf_linux_armv7` | 14,614,688 B |
+| `wgcf_linux_386` | 14,405,792 B |
 
-安装方式改为 `dpkg -i` / `rpm -Uvh`，不再添加第三方 apt/yum 源。
+## 4. Release tag `warp`（cloudflare-warp 安装包镜像，2026.8.2115.0）
 
-## 5) 仓库根目录必须存在的文件
+| 资产名 | 大小 | 用途 |
+|---|---|---|
+| `cloudflare-warp_amd64.deb` | 74,937,866 B | Debian/Ubuntu x86_64 |
+| `cloudflare-warp_arm64.deb` | 76,458,206 B | Debian/Ubuntu arm64 |
+| `cloudflare-warp_amd64.rpm` | 77,192,097 B | RHEL/CentOS x86_64（el10 构建） |
+| `cloudflare-warp_arm64.rpm` | 79,004,671 B | RHEL/CentOS arm64（el10 构建） |
+
+安装方式为 `dpkg -i` / `rpm -Uvh`，不再添加任何第三方 apt/yum 源。
+
+## 5. 仓库根目录必须存在的文件
 
 | 文件 | 用途 |
 |---|---|
 | `README.md` | WARP 出网自检的探针目标（HTTP 200/404 都算链路通） |
+
+## 6. 重新灌入资产（换仓库或升级版本时）
+
+```bash
+# 在能直连 GitHub 的机器上
+export SBP_GH_TOKEN=gho_xxx          # 或写到 /opt/sing-box/gh_token
+bash tools/mirror-upload.sh          # 下载 + 校验 + 建 tag + 上传 + 回读
+SKIP_DL=1 bash tools/mirror-upload.sh   # 资产已下载，只做上传
+```
+
+`tools/mirror-upload.sh` 上传时调用 `tools/gh-upload.py`（raw octet-stream body）：
+`uploads.github.com` 在某些出口上会把 `curl --data-binary` 判成
+`400 Multipart form data required`，而 multipart 又报 `422 Bad Size`，用 Python 直发可绕过。
 
 ---
 
