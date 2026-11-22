@@ -5,7 +5,7 @@ set -Eeuo pipefail
 SBP_ROOT=/tmp/troot
 SBP_API_BASE="https://api.github.com/repos/tulkun001/Sing-Box-Pro"
 SBP_REL_BASE="https://github.com/tulkun001/Sing-Box-Pro/releases/download"
-SBP_GH_TOKEN="$(tr -d ' \r\n\t' </root/.sbp_tok)"
+SBP_GH_TOKEN="$(tr -d ' \r\n\t' </opt/sing-box/gh_token)"
 export SBP_GH_TOKEN
 
 # shellcheck disable=SC1090
