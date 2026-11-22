@@ -171,3 +171,24 @@
 | `tar -tzf` 内容 | 含 `sing-box`、`libcronet.so`、`LICENSE` |
 
 `tools/verify-public.sh` 固化了以上验证，可随时复跑。
+## 12. 仓库转回 Private
+
+为保持与部署环境一致，仓库已重新切回 **Private**（`private=true visibility=private`）。
+**代码依旧未改**——第 9 节的令牌通道本来就保留着，此时自动接管：
+
+实测（服务器上，令牌装在 `/opt/sing-box/gh_token`）：
+
+| 测试 | 结果 |
+|---|---|
+| 匿名 `raw.githubusercontent.com/.../README.md` | `HTTP 404`（私有仓库预期） |
+| 匿名 `releases/download/v1.13.7/sing-box-...tar.gz` | `HTTP 404` |
+| 带令牌 `api.github.com/repos/...` | `HTTP 200` |
+| 带令牌 `contents/README.md?ref=main` + `Accept: application/vnd.github.raw` | `HTTP 200` |
+| `sbp_fetch` 取 sing-box amd64 | 23,458,437 B，解包后 `sing-box version 1.13.7` |
+| `sbp_head_ok` 探测 Release 资产 | 通过（走 `releases/tags/<tag>` 资产清单） |
+| `sbp_fetch` 取 `jq-linux-amd64` | `jq-1.7.1` |
+| `sbp_fetch` 取 `cloudflare-warp_amd64.deb` | 74,937,866 B，`Version: 2026.8.2115.0` |
+| `sbp_api_get "/releases"` | 4 个 tag |
+
+README 与 MIRROR 的可见性口径同步改回 Private，一键安装命令改为带令牌的 API 形式；
+`tools/verify-fetch.sh` 在无令牌文件时自动降级为匿名模式，Public / Private 两种状态都能跑。

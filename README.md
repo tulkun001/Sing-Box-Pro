@@ -8,10 +8,34 @@
 
 ✅ Debian 11+ / Ubuntu 20.04+ / CentOS Stream 9+ / Rocky 9+ / AlmaLinux 9+ / Fedora 38+（dnf 分支）
 
+## 🔑 访问令牌（仓库为 Private，必读）
+
+本仓库是 **Private（私有）**。GitHub 的 `raw.githubusercontent.com` 与 `releases/download`
+对私有仓库的**匿名请求一律返回 404**，因此安装前需要一枚只读令牌：
+
+GitHub → Settings → Developer settings → **Fine-grained tokens** → 只勾本仓库 **Contents: Read**
+
+```bash
+install -d -m 700 /opt/sing-box
+printf '%s' 'gho_xxxxxxxx' > /opt/sing-box/gh_token && chmod 600 /opt/sing-box/gh_token
+```
+
+脚本会自动按 `SBP_GH_TOKEN` 环境变量 → `/opt/sing-box/gh_token` → `/var/lib/sing-box-plus/gh_token`
+的顺序找令牌，找到后改走 GitHub API 通道取数，资源地址本身不变。
+
 ## 📥 一键安装
 
 ```bash
-curl -fsSL -o install.sh https://raw.githubusercontent.com/tulkun001/Sing-Box-Pro/main/install.sh && bash install.sh
+TOKEN='gho_xxxxxxxx'
+curl -fsSL -H "Authorization: Bearer ${TOKEN}" -H "Accept: application/vnd.github.raw" \
+  -o install.sh "https://api.github.com/repos/tulkun001/Sing-Box-Pro/contents/install.sh?ref=main"
+SBP_GH_TOKEN="${TOKEN}" bash install.sh
+```
+
+令牌已经写进 `/opt/sing-box/gh_token` 的话，直接：
+
+```bash
+SBP_GH_TOKEN="$(cat /opt/sing-box/gh_token)" bash install.sh
 ```
 
 装完后可进入管理菜单：
