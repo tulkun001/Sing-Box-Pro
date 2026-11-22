@@ -84,4 +84,42 @@
 | 本地 `bash -n`（Git Bash 5.x） | 通过（exit 0） |
 | 服务器 `bash -n`（Ubuntu 22.04 bash 5.1） | 通过 |
 | 全文第三方 URL 残留扫描 | 0 处（仅剩 `tulkun001/Sing-Box-Pro` 派生的 3 条基址与 1 条注释） |
-| 行数 | 1309 → 1388（+79 行：地址块、兜底、提示函数） |
+| 行数 | 1309 → 1461（+152 行：地址块、私有仓库通道、兜底、提示函数） |
+
+## 9. 私有仓库（Private）下载通道
+
+排查发现目标仓库可见性为 **Private**：`raw.githubusercontent.com` 与 `releases/download` 的匿名请求返回 `HTTP 404`（实测 14 字节 `404: Not Found`），原方案的所有直链都会失败。因此追加一层"令牌代下载"，**不改任何资源地址，只增加取数通道**。
+
+新增函数（`sing-box-pro.sh` 顶部，`dl()` 之后）：
+
+| 函数 | 作用 |
+|---|---|
+| `sbp_gh_token()` | 按 `SBP_GH_TOKEN` → `/opt/sing-box/gh_token` → `${SBP_ROOT}/gh_token` 顺序取令牌；无令牌返回空串 |
+| `sbp_api_get <path>` | GET `api.github.com/repos/<slug><path>`，有令牌则带 `Authorization: Bearer`，无令牌匿名请求 |
+| `sbp_head_ok <url>` | 资产可达性探测（私有仓库带令牌），替代原来的裸 `curl -fsI` |
+| `sbp_fetch <url> <out>` | **先匿名直链**；失败且有令牌时：`raw…` → `contents API`（`Accept: application/vnd.github.raw`）；`github.com/…/releases/download/<tag>/<asset>` → 查 `releases/tags/<tag>` 取 `assets[].id` → `releases/assets/<id>`（`Accept: application/octet-stream`） |
+
+调用点替换（全部由 `dl`/裸 `curl` 改为上面的封装）：
+
+| 位置 | 改前 | 改后 |
+|---|---|---|
+| `ensure_jq_static()` | `dl "$url"` / `dl "$alt"` | `sbp_fetch` ×2 |
+| `install_singbox_binary()` | `curl -fsSL "${SBP_API_BASE}/releases/tags/…"`、`curl -fsI` 探测、`with_retry 3 dl` | `sbp_api_get`、`sbp_head_ok`、`with_retry 3 sbp_fetch` |
+| `install_wgcf_disabled()` | `curl -fsSL "${SBP_API_BASE}/releases/tags/…"`、`curl -fsSL "$url" -o` | `sbp_api_get`、`sbp_fetch` |
+| `install_warpcli()` | `dl … .deb` / `dl … .rpm` | `sbp_fetch` ×2 |
+| `install_singbox()` | `rel_url="${SBP_API_BASE}/…"` + 裸 `curl`、`curl -fsI`、`curl -fL -o "$pkg"` | `rel_path="/releases/…"` + `sbp_api_get`、`sbp_head_ok`、`with_retry 3 sbp_fetch` |
+| `ensure_warpcli_proxy()` | 探针判定注释 | 明确 `000`=不通，`401/404`（私有仓库）也算链路通 |
+
+`install.sh` 同步改造：新增 `gh_token()` 与 `fetch()`，curl 与 wget 两条路径都支持带令牌走 API，失败时打印令牌配置指引。
+
+**仓库转 Public 后的行为**：令牌文件可删，匿名直链自动生效，脚本无需改动。
+
+**实测**（服务器 67.216.196.244 直连 GitHub）：
+
+| 测试 | 结果 |
+|---|---|
+| `curl -H "Accept: application/vnd.github.raw" api…/contents/install.sh?ref=main` | `HTTP 200`，1332 字节，内容正确 |
+| `curl https://raw.githubusercontent.com/…/main/install.sh`（匿名） | `HTTP 404`（确认私有） |
+| `api…/releases`（带令牌） | `HTTP 200`，`[]`（尚未上传 Release 资产） |
+| `bash -n` 本地 / 服务器 | 均 exit 0，服务器侧 sha256 与本地一致 |
+| 行数 | 1388 → 1461（+73 行） |

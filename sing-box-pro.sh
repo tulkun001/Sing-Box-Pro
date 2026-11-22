@@ -29,6 +29,10 @@ SBP_WARP_TRACE_URL="${SBP_WARP_TRACE_URL:-}"
 # 公网 IP 覆盖（可选）：不填则从本机路由推导，不访问任何外部 IP 回显服务
 SBP_PUBLIC_IP="${SBP_PUBLIC_IP:-}"
 SBP_PUBLIC_IP6="${SBP_PUBLIC_IP6:-}"
+# GitHub 访问令牌（可选）：仓库为私有（Private）时必填，公开仓库留空即可。
+# 来源优先级：环境变量 SBP_GH_TOKEN → /opt/sing-box/gh_token → ${SBP_ROOT}/gh_token
+# 仅 raw.githubusercontent.com / github.com Releases 匿名不可达时才会用到，不会外发到别处。
+SBP_GH_TOKEN="${SBP_GH_TOKEN:-}"
 
 # 下载失败时统一提示：让用户知道该往仓库哪个位置放资产
 sbp_hint_mirror() { # 用法：sbp_hint_mirror <期望的URL> [资产说明]
@@ -65,6 +69,74 @@ dl() { # 用法：dl <URL> <OUT_PATH>
 }
 with_retry() { local n=${1:-3}; shift; local i=1; until "$@"; do [ $i -ge "$n" ] && return 1; sleep $((i*2)); i=$((i+1)); done; }
 
+# —— 私有仓库支持：Token 读取 / API 请求 / 带兜底下载 —— #
+sbp_gh_token() {
+  local t="${SBP_GH_TOKEN:-}" f
+  if [ -z "$t" ]; then
+    for f in /opt/sing-box/gh_token "${SBP_ROOT}/gh_token"; do
+      if [ -r "$f" ]; then t="$(tr -d ' \r\n\t' < "$f" 2>/dev/null || true)"; fi
+      [ -n "$t" ] && break
+    done
+  fi
+  printf '%s' "$t"
+}
+sbp_api_get() { # 用法：sbp_api_get </releases/tags/v1.13.7> → 输出 JSON（有 Token 则带上）
+  local path="$1" t; t="$(sbp_gh_token)"
+  if [ -n "$t" ]; then
+    curl -fsSL --retry 2 --connect-timeout 8 \
+      -H "Authorization: Bearer ${t}" -H "Accept: application/vnd.github+json" \
+      -H "X-GitHub-Api-Version: 2022-11-28" "${SBP_API_BASE}${path}"
+  else
+    curl -fsSL --retry 2 --connect-timeout 8 \
+      -H "Accept: application/vnd.github+json" \
+      -H "X-GitHub-Api-Version: 2022-11-28" "${SBP_API_BASE}${path}"
+  fi
+}
+sbp_head_ok() { # 用法：sbp_head_ok <URL> → 资产是否可下载（私有仓库带 Token 探测）
+  local url="$1" t; t="$(sbp_gh_token)"
+  if [ -n "$t" ]; then
+    curl -fsI --connect-timeout 8 -H "Authorization: Bearer ${t}" "$url" >/dev/null 2>&1
+  else
+    curl -fsI --connect-timeout 8 "$url" >/dev/null 2>&1
+  fi
+}
+sbp_fetch() { # 用法：sbp_fetch <URL> <OUT>；先匿名直取，失败且本地有 Token 时自动切 GitHub API
+  local url="$1" out="$2" t rest owner repo branch path tag asset id
+  dl "$url" "$out" 2>/dev/null && return 0
+  t="$(sbp_gh_token)"; [ -n "$t" ] || return 1
+  command -v curl >/dev/null 2>&1 || return 1
+  case "$url" in
+    https://raw.githubusercontent.com/*)
+      rest="${url#https://raw.githubusercontent.com/}"
+      owner="${rest%%/*}"; rest="${rest#*/}"
+      repo="${rest%%/*}";  rest="${rest#*/}"
+      branch="${rest%%/*}"; path="${rest#*/}"
+      curl -fsSL --retry 2 --connect-timeout 8 -o "$out" \
+        -H "Authorization: Bearer ${t}" -H "Accept: application/vnd.github.raw" \
+        -H "X-GitHub-Api-Version: 2022-11-28" \
+        "https://api.github.com/repos/${owner}/${repo}/contents/${path}?ref=${branch}"
+      ;;
+    https://github.com/*/releases/download/*)
+      rest="${url#https://github.com/}"
+      owner="${rest%%/*}"; rest="${rest#*/}"
+      repo="${rest%%/*}";  rest="${rest#*/}"
+      rest="${rest#releases/download/}"
+      tag="${rest%%/*}"; asset="${rest#*/}"
+      id="$(curl -fsSL --retry 2 --connect-timeout 8 \
+        -H "Authorization: Bearer ${t}" -H "Accept: application/vnd.github+json" \
+        -H "X-GitHub-Api-Version: 2022-11-28" \
+        "https://api.github.com/repos/${owner}/${repo}/releases/tags/${tag}" 2>/dev/null \
+        | jq -r --arg a "$asset" '.assets[]?|select(.name==$a)|.id' 2>/dev/null | head -n1)"
+      { [ -n "$id" ] && [ "$id" != "null" ]; } || return 1
+      curl -fsSL --retry 2 --connect-timeout 8 -o "$out" \
+        -H "Authorization: Bearer ${t}" -H "Accept: application/octet-stream" \
+        -H "X-GitHub-Api-Version: 2022-11-28" \
+        "https://api.github.com/repos/${owner}/${repo}/releases/assets/${id}"
+      ;;
+    *) return 1 ;;
+  esac
+}
+
 # 工具：架构探测 + jq 静态兜底
 detect_goarch() {
   case "$(uname -m)" in
@@ -81,8 +153,8 @@ ensure_jq_static() {
   arch="$(detect_goarch)"
   url="${SBP_REL_BASE}/${SBP_TAG_JQ}/jq-linux-${arch}"
   alt="${SBP_RAW_BASE}/bin/jq-linux-${arch}"
-  if ! dl "$url" "$out"; then
-    dl "$alt" "$out" || sbp_hint_mirror "$url" "Releases tag ${SBP_TAG_JQ} 下放 jq-linux-amd64 / jq-linux-arm64"
+  if ! sbp_fetch "$url" "$out"; then
+    sbp_fetch "$alt" "$out" || sbp_hint_mirror "$url" "Releases tag ${SBP_TAG_JQ} 下放 jq-linux-amd64 / jq-linux-arm64"
   fi
   chmod +x "$out" 2>/dev/null || true
   command -v jq >/dev/null 2>&1
@@ -214,17 +286,17 @@ install_singbox_binary() {
   tmp="$(mktemp -d)" || return 1
 
   ensure_jq_static || { echo "[ERROR] 无法获取 jq，二进制模式失败"; rm -rf "$tmp"; return 1; }
-json="$(with_retry 3 curl -fsSL "${SBP_API_BASE}/releases/tags/${SBP_TAG_SINGBOX}")" || json=""
+json="$(with_retry 3 sbp_api_get "/releases/tags/${SBP_TAG_SINGBOX}")" || json=""
   url="$(printf '%s' "${json:-{\}}" | jq -r --arg a "$goarch" '
     .assets[]? | select(.name|test("linux-" + $a + "\\.(tar\\.(xz|gz)|zip)$")) | .browser_download_url
   ' 2>/dev/null | head -n1)"
 
-  # API 不可用（私有仓库 / 限流）时，直接按固定命名拼 Release 下载地址
+  # API 不可用（限流 / 无 Token 访问私有仓库）时，按固定命名拼 Release 资产地址
   if [ -z "$url" ] || [ "$url" = "null" ]; then
     local ver="${SBP_TAG_SINGBOX#v}"
     for ext in tar.gz tar.xz zip; do
       url="${SBP_REL_BASE}/${SBP_TAG_SINGBOX}/sing-box-${ver}-linux-${goarch}.${ext}"
-      curl -fsI --connect-timeout 8 "$url" >/dev/null 2>&1 && break || url=""
+      sbp_head_ok "$url" && break || url=""
     done
   fi
 
@@ -233,7 +305,7 @@ json="$(with_retry 3 curl -fsSL "${SBP_API_BASE}/releases/tags/${SBP_TAG_SINGBOX
   fi
 
   pkg="$tmp/pkg"
-  with_retry 3 dl "$url" "$pkg" || { rm -rf "$tmp"; return 1; }
+  with_retry 3 sbp_fetch "$url" "$pkg" || { rm -rf "$tmp"; return 1; }
 
   case "$url" in
     *.tar.xz)  if command -v xz >/dev/null 2>&1; then tar -xJf "$pkg" -C "$tmp"; else echo "[ERROR] 缺少 xz；请安装 xz/xz-utils 或换 .tar.gz/.zip"; rm -rf "$tmp"; return 1; fi ;;
@@ -645,13 +717,13 @@ install_wgcf_disabled(){
   case "$(arch_map)" in
     amd64) GOA=amd64;; arm64) GOA=arm64;; armv7) GOA=armv7;; 386) GOA=386;; *) GOA=amd64;;
   esac
-  url=$(curl -fsSL "${SBP_API_BASE}/releases/tags/${SBP_TAG_WGCF}" \
+  url=$(sbp_api_get "/releases/tags/${SBP_TAG_WGCF}" \
         | jq -r ".assets[]? | select(.name|test(\"linux_${GOA}$\")) | .browser_download_url" 2>/dev/null | head -n1)
   # 私有仓库 / 限流兜底：按固定命名拼
   [[ -z "$url" || "$url" = "null" ]] && url="${SBP_REL_BASE}/${SBP_TAG_WGCF}/wgcf_linux_${GOA}"
   [[ -n "$url" ]] || { warn "获取 wgcf 下载地址失败"; sbp_hint_mirror "${SBP_REL_BASE}/${SBP_TAG_WGCF}/wgcf_linux_${GOA}"; return 1; }
   tmp=$(mktemp -d)
-  curl -fsSL "$url" -o "$tmp/wgcf"
+  sbp_fetch "$url" "$tmp/wgcf"
   install -m0755 "$tmp/wgcf" "$WGCF_BIN"
   rm -rf "$tmp"
 }
@@ -689,7 +761,7 @@ install_warpcli(){
     apt-get update -y >/dev/null 2>&1 || true
     apt-get install -y curl gpg lsb-release ca-certificates >/dev/null 2>&1 || true
     pkg="${tmp}/warp.deb"
-    if ! dl "${SBP_REL_BASE}/${SBP_TAG_WARP}/cloudflare-warp_${goarch}.deb" "$pkg"; then
+    if ! sbp_fetch "${SBP_REL_BASE}/${SBP_TAG_WARP}/cloudflare-warp_${goarch}.deb" "$pkg"; then
       sbp_hint_mirror "${SBP_REL_BASE}/${SBP_TAG_WARP}/cloudflare-warp_${goarch}.deb" "Releases tag ${SBP_TAG_WARP} 下放 cloudflare-warp_amd64.deb / _arm64.deb"
       rm -rf "$tmp"; return 1
     fi
@@ -697,7 +769,7 @@ install_warpcli(){
   elif command -v yum >/dev/null 2>&1 || command -v dnf >/dev/null 2>&1; then
     info "安装 cloudflare-warp（本仓库镜像 / CentOS·RHEL）..."
     pkg="${tmp}/warp.rpm"
-    if ! dl "${SBP_REL_BASE}/${SBP_TAG_WARP}/cloudflare-warp_${goarch}.rpm" "$pkg"; then
+    if ! sbp_fetch "${SBP_REL_BASE}/${SBP_TAG_WARP}/cloudflare-warp_${goarch}.rpm" "$pkg"; then
       sbp_hint_mirror "${SBP_REL_BASE}/${SBP_TAG_WARP}/cloudflare-warp_${goarch}.rpm" "Releases tag ${SBP_TAG_WARP} 下放 cloudflare-warp_amd64.rpm / _arm64.rpm"
       rm -rf "$tmp"; return 1
     fi
@@ -859,6 +931,7 @@ PYEOF
   fi
 
   # 真正可用性测试：经 SOCKS5 拉取本仓库资源（自有地址，不依赖任何第三方 URL）
+  # 判定：000 = 链路不通；其余（2xx / 401 / 404，仓库私有或匿名无权限时返回 404）都说明出网链路已通
   local probe_code
   probe_code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 12 \
       --proxy "socks5h://${WARP_SOCKS_HOST}:${WARP_SOCKS_PORT}" \
@@ -960,15 +1033,15 @@ install_singbox() {
   local repo="${SBP_REPO_SLUG}"
   local tag="${SBP_TAG_SINGBOX}"   # 允许用环境变量固定版本，如 v1.13.7
   local arch; arch="$(arch_map)"
-  local api url tmp pkg re rel_url
+  local api url tmp pkg re rel_path
 
   info "下载 sing-box (${arch}) ..."
 
   # 取 release JSON（本仓库）
   if [[ "$tag" = "latest" ]]; then
-    rel_url="${SBP_API_BASE}/releases/latest"
+    rel_path="/releases/latest"
   else
-    rel_url="${SBP_API_BASE}/releases/tags/${tag}"
+    rel_path="/releases/tags/${tag}"
   fi
 
   # 资产名匹配：兼容 tar.gz / tar.xz / zip
@@ -976,9 +1049,9 @@ install_singbox() {
   re="^sing-box-.*-linux-${arch}\\.(tar\\.(gz|xz)|zip)$"
 
   # 先在目标 release 里找；找不到再从所有 releases 里兜底
-  url="$(curl -fsSL "$rel_url" | jq -r --arg re "$re" '.assets[]? | select(.name | test($re)) | .browser_download_url' 2>/dev/null | head -n1)"
+  url="$(sbp_api_get "$rel_path" | jq -r --arg re "$re" '.assets[]? | select(.name | test($re)) | .browser_download_url' 2>/dev/null | head -n1)"
   if [[ -z "$url" || "$url" = "null" ]]; then
-    url="$(curl -fsSL "${SBP_API_BASE}/releases" \
+    url="$(sbp_api_get "/releases" \
            | jq -r --arg re "$re" '[ .[] | .assets[] | select(.name | test($re)) | .browser_download_url ][0]' 2>/dev/null)"
   fi
   if [[ -z "$url" || "$url" = "null" ]]; then
@@ -987,14 +1060,14 @@ install_singbox() {
     [[ "$tag" = "latest" ]] && ver=""
     for ext in tar.gz tar.xz zip; do
       url="${SBP_REL_BASE}/${tag}/sing-box-${ver:+${ver}-}linux-${arch}.${ext}"
-      curl -fsI --connect-timeout 8 "$url" >/dev/null 2>&1 && break || url=""
+      sbp_head_ok "$url" && break || url=""
     done
   fi
   [[ -n "$url" ]] || { err "下载 sing-box 失败：未匹配到发行包（arch=${arch} tag=${tag})"; sbp_hint_mirror "${SBP_REL_BASE}/${tag}/sing-box-*-linux-${arch}.tar.gz" "Releases tag ${tag}"; return 1; }
 
 
   tmp="$(mktemp -d)"; pkg="${tmp}/pkg"
-  if ! curl -fL --retry 3 --retry-delay 5 --connect-timeout 15 -o "$pkg" "$url"; then
+  if ! with_retry 3 sbp_fetch "$url" "$pkg"; then
     rm -rf "$tmp"; err "下载 sing-box 失败"; return 1
   fi
 
