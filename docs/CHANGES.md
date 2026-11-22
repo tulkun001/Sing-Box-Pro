@@ -1,0 +1,87 @@
+# 变更清单（docs/CHANGES.md）
+
+基线：`Sing-Box-Plus v4.8.0`（单文件 1309 行，服务器 `/root/sing-box-plus.sh`，md5 `4c0b16179cc188b1ccdb3a1de804944d`）
+重构产物：`sing-box-pro.sh`（v4.8.0-pro.1）
+
+## 文件总览
+
+| 文件 | 类型 | 说明 |
+|---|---|---|
+| `sing-box-pro.sh` | 重构 | 主管理脚本，原 1309 行 → 1388 行 |
+| `install.sh` | 新增 | 一键入口：拉取主脚本并执行 |
+| `README.md` | 新增 | 部署说明、菜单、依赖版本、排错 |
+| `docs/MIRROR.md` | 新增 | 必需镜像资产清单（Release tag / 资产名） |
+| `docs/CHANGES.md` | 新增 | 本文件 |
+| `bin/.gitkeep` | 新增 | jq 静态兜底的 raw 目录占位 |
+| `mirror/warp/.gitkeep` | 新增 | warp 安装包镜像目录占位 |
+
+## 1. `sing-box-pro.sh` —— 头部与全局地址块
+
+- 文件头：`Sing-Box-Plus / v4.8.0 / author Alvin9999 / 原 Repo` → `Sing-Box-Pro / v4.8.0-pro.1 / 本仓库地址`。
+- `set -Eeuo pipefail` 之后新增「仓库与资源地址（唯一来源）」配置块：
+  `SBP_REPO_OWNER` / `SBP_REPO_NAME` / `SBP_BRANCH` → 派生
+  `SBP_REPO_URL`、`SBP_RAW_BASE`、`SBP_API_BASE`、`SBP_REL_BASE`，以及各依赖 tag
+  （`SBP_TAG_SINGBOX=v1.13.7`、`SBP_TAG_JQ=jq-1.7.1`、`SBP_TAG_WGCF=wgcf`、`SBP_TAG_WARP=warp`）。
+- 新增 `sbp_hint_mirror()`：下载失败时打印真实期望 URL + 应放位置，替代原来「静默失败」。
+
+## 2. 依赖下载地址替换（逐个）
+
+| 位置 | 改前 | 改后 |
+|---|---|---|
+| `ensure_jq_static()` | `github.com/jqlang/jq/releases/latest/download/...` + `github.com/stedolan/jq/...jq-1.6...` | `SBP_REL_BASE/jq-1.7.1/jq-linux-<arch>`，兜底 `SBP_RAW_BASE/bin/jq-linux-<arch>` |
+| `install_singbox_binary()` | `api.github.com/repos/SagerNet/sing-box/releases/tags/v1.13.7` | `SBP_API_BASE/releases/tags/${SBP_TAG_SINGBOX}` |
+| `install_singbox_binary()` | 仅 API 取资产 | 新增固定命名兜底：`SBP_REL_BASE/<tag>/sing-box-<ver>-linux-<arch>.<ext>`（tar.gz/tar.xz/zip 依次探测），API 被限流或仓库私有也能装 |
+| `install_singbox()` | `local repo="SagerNet/sing-box"`、`api.github.com/repos/${repo}/...` | `repo=${SBP_REPO_SLUG}`、`SBP_API_BASE/releases/{latest,tags/<tag>}`、全部 releases 兜底同改；资产正则为空时同上走固定命名兜底 |
+| `install_wgcf_disabled()` | `api.github.com/repos/ViRb3/wgcf/releases/latest` | `SBP_API_BASE/releases/tags/wgcf` + 兜底 `SBP_REL_BASE/wgcf/wgcf_linux_<arch>` |
+
+## 3. WARP 依赖源替换
+
+`install_warpcli()`：
+
+- 改前：`pkg.cloudflareclient.com` 的 GPG key → 写 `/etc/apt/sources.list.d/cloudflare-client.list`；yum 写 `/etc/yum.repos.d/cloudflare-warp.repo`，再 `apt-get/dnf install cloudflare-warp`。
+- 改后：从 `SBP_REL_BASE/warp/cloudflare-warp_<arch>.deb|.rpm` 下载后 `dpkg -i` / `rpm -Uvh --replacepkgs`；**不再添加任何第三方 apt/yum 源**，临时目录用完即删。
+
+`ensure_warpcli_proxy()` 出网自检：
+
+- 改前：`curl --proxy socks5://... https://cloudflare.com/cdn-cgi/trace | grep warp=on`。
+- 改后：三级判定 ① SOCKS5 经 `SBP_RAW_BASE/README.md` 取 HTTP 状态码（`000`=不通，2xx/4xx 均算链路通）② `warp-cli status` 含 Connected ③ 可选 `SBP_WARP_TRACE_URL` 深检（默认空，不访问任何外部地址）。
+
+## 4. 公网 IP 获取（去掉全部第三方回显服务）
+
+| 函数 | 改前 | 改后 |
+|---|---|---|
+| `get_ip4()` | `ipv4.icanhazip.com` → `ifconfig.me` → `ip.sb` | `ip -4 route get 1.1.1.1` 取 `src`；兜底 `hostname -I` 过滤私网/回环；可用 `SBP_PUBLIC_IP` 覆盖 |
+| `get_ip6()` | `ipv6.icanhazip.com` → `ifconfig.me` → `ip.sb` | `ip -6 route get 2606:4700:4700::1111` 取 `src`；可用 `SBP_PUBLIC_IP6` 覆盖 |
+
+副产品：分享链接里的 IP 不再依赖外网服务可用性，离线/受限网络也能打印。
+
+## 5. 包管理器逻辑
+
+`sbp_pm_refresh()`（apt 分支）：
+
+- `curl -6 -fsS https://deb.debian.org` 探 IPv6 → 改为本机判断 `ip -6 addr show scope global | grep inet6`。
+- bullseye security 行的修正正则里硬编码的 `security\.debian\.org` → 改为 `(deb\s+https?://[^ ]*)` 通用前缀匹配，正则中不再出现主机名。
+
+## 6. 品牌与界面
+
+- `SCRIPT_NAME`：`Sing-Box-Plus 管理脚本` → `Sing-Box-Pro 管理脚本`；`SCRIPT_VERSION`：`v4.8.0` → `v4.8.0-pro.1`。
+- `banner()`：更新地址行改为 `${SBP_REPO_URL}`。
+- 其余菜单项、编号、文案、`REALITY_SERVERS` 伪装域名池、20 个 inbounds 的 JSON 生成逻辑、端口轮换、BBR、卸载流程**保持与 v4.8.0 完全一致**（行为等价重构，不引入新功能）。
+
+## 7. 未改动项（明确说明）
+
+| 项 | 说明 |
+|---|---|
+| `config.json` 内 DNS `1.1.1.1` / `8.8.8.8`、`path:/dns-query` | 属于协议参数（IP + 路径，非资源 URL），且是翻墙链路自身的 DNS，替换会破坏解析。如需换成自建 DoH，改 `write_config()` 里 `dns.servers` 即可。 |
+| `REALITY_SERVERS` 伪装域名（microsoft/apple/yahoo…） | 是 REALITY 握手伪装目标，不是下载/仓库地址。 |
+| `/var/lib/sing-box-plus` 目录名与 `SBP_*` 变量前缀 | 保留原名以兼容服务器上已有安装与哨兵文件 `.deps_ok`，改名会导致重复装依赖。 |
+| `stty erase ^H`、`set -Eeuo pipefail` 等 | 原样保留。 |
+
+## 8. 验证记录
+
+| 项 | 结果 |
+|---|---|
+| 本地 `bash -n`（Git Bash 5.x） | 通过（exit 0） |
+| 服务器 `bash -n`（Ubuntu 22.04 bash 5.1） | 通过 |
+| 全文第三方 URL 残留扫描 | 0 处（仅剩 `tulkun001/Sing-Box-Pro` 派生的 3 条基址与 1 条注释） |
+| 行数 | 1309 → 1388（+79 行：地址块、兜底、提示函数） |
