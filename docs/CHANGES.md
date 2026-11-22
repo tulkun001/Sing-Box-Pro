@@ -153,3 +153,21 @@
 `curl --data-binary` + `Content-Type: application/octet-stream` 会被判 `400 Multipart form data required`，
 改用 `-F` multipart 又报 `422 Bad Size`；最终用 `tools/gh-upload.py`（Python 直发 raw body）稳定 201。
 `tools/mirror-upload.sh` 已封装「下载 → 校验 → 建 tag → 上传 → 回读」全流程，可重跑。
+## 11. 仓库转为 Public 后的验证
+
+仓库已从 Private 切到 **Public**（`private=false visibility=public default_branch=main`），
+因此不再需要任何令牌，脚本走匿名直链。**代码未改一行**，只更新文档口径——私有令牌通道保留为兜底，
+公开状态下不会被触发。
+
+匿名实测（服务器上，`/opt/sing-box/gh_token` 已临时移走）：
+
+| 测试 | 结果 |
+|---|---|
+| `raw.githubusercontent.com` 取 README / sing-box-pro.sh / install.sh / docs 两篇 | 全部 `HTTP 200` |
+| `api.github.com/repos/tulkun001/Sing-Box-Pro` | `HTTP 200`，`private=false visibility=public` |
+| 16 个 Release 资产逐个匿名 HEAD | `Content-Length` 与 API 报告的 size **全部一致**，不一致 0 项 |
+| 匿名全量下载 sing-box amd64 / jq amd64 / wgcf amd64 / warp deb | 全部 `HTTP 200`，大小正确；类型分别确认为 gzip / ELF x86-64 / ELF Go / Debian 包，`dpkg-deb` 读到 `cloudflare-warp 2026.8.2115.0` |
+| `sbp_fetch` 在无令牌环境下取 sing-box | 走匿名直链成功，`sbp_head_ok` 匿名 HEAD 通过 |
+| `tar -tzf` 内容 | 含 `sing-box`、`libcronet.so`、`LICENSE` |
+
+`tools/verify-public.sh` 固化了以上验证，可随时复跑。

@@ -9,49 +9,25 @@ Sing-Box 一键管理脚本（20 节点：直连 10 + WARP 10），由 Sing-Box-
 - 镜像资产清单：`docs/MIRROR.md`
 - 变更说明：`docs/CHANGES.md`
 
-## 仓库可见性与访问令牌（重要）
+## 仓库可见性
 
-本仓库当前为 **Private（私有）**。GitHub 的 `raw.githubusercontent.com` 与 `releases/download` 对私有仓库的**匿名请求一律返回 404**，因此服务器上直接 `curl` 会失败。
+本仓库为 **Public（公开）**，安装与下载**不需要任何令牌**，直接匿名 `curl` 即可。
 
-脚本已内置两种下载通道，按顺序自动尝试：
-
-1. **匿名直链**：`raw.githubusercontent.com` / `github.com/.../releases/download`（仓库转 Public 后立即可用，无需任何配置）；
-2. **GitHub API + Token**：直链失败且本机存在令牌时，自动改用 `api.github.com/repos/.../contents`（`Accept: application/vnd.github.raw`）与 `releases/assets/<id>` 下载。
-
-令牌读取位置（按优先级，取到第一个非空即可）：
-
-```bash
-SBP_GH_TOKEN                     # 环境变量，临时用：SBP_GH_TOKEN=gho_xxx bash sing-box-pro.sh
-/opt/sing-box/gh_token           # 推荐：长期安装时放这里
-/var/lib/sing-box-plus/gh_token  # 备选（$SBP_ROOT 下）
-```
-
-只读令牌即可（`Fine-grained token` 勾选本仓库 `Contents: Read`），写入后收紧权限：
-
-```bash
-install -d -m 700 /opt/sing-box
-printf '%s' 'gho_xxxxxxxx' > /opt/sing-box/gh_token && chmod 600 /opt/sing-box/gh_token
-```
-
-> 仓库转 Public 后无需任何令牌，把上述文件删掉即可。
+脚本仍内置了一层"令牌通道"作为兜底（`SBP_GH_TOKEN` 环境变量 → `/opt/sing-box/gh_token` → `/var/lib/sing-box-plus/gh_token`）：
+只有当你把仓库改回 Private 时才需要它——此时直链会 404，脚本会自动改用
+`api.github.com/repos/.../contents`（`Accept: application/vnd.github.raw`）与 `releases/assets/<id>` 取数，
+资源地址本身不变。对应令牌只需 `Contents: Read`。
 
 ## 一键安装
 
-私有仓库需带令牌拉取入口脚本：
-
-```bash
-TOKEN='gho_xxxxxxxx'; \
-curl -fsSL -H "Authorization: Bearer ${TOKEN}" \
-  -H "Accept: application/vnd.github.raw" \
-  -o install.sh \
-  "https://api.github.com/repos/tulkun001/Sing-Box-Pro/contents/install.sh?ref=main" && \
-SBP_GH_TOKEN="${TOKEN}" bash install.sh
-```
-
-仓库为 Public 时用简版：
-
 ```bash
 curl -fsSL -o install.sh https://raw.githubusercontent.com/tulkun001/Sing-Box-Pro/main/install.sh && bash install.sh
+```
+
+或者直接拉主脚本：
+
+```bash
+curl -fsSL -o sing-box-pro.sh https://raw.githubusercontent.com/tulkun001/Sing-Box-Pro/main/sing-box-pro.sh && bash sing-box-pro.sh
 ```
 
 或

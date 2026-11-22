@@ -5,7 +5,7 @@
 #  用法（仓库 Public）：
 #    curl -fsSL -o install.sh https://raw.githubusercontent.com/tulkun001/Sing-Box-Pro/main/install.sh \
 #      && bash install.sh
-#  用法（仓库 Private，需只读令牌）：
+#  用法（若仓库改回 Private，可选只读令牌兜底）：
 #    SBP_GH_TOKEN=gho_xxx bash install.sh
 #  说明：本文件只负责把主脚本拉到当前目录（同名 sing-box-pro.sh）后执行，
 #        之后可直接 `bash sing-box-pro.sh` 反复进入管理菜单。

@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# 端到端验证：把 sing-box-pro.sh 里的下载函数抽出来，用私有仓库 + 令牌跑真实下载
+# 端到端验证：把 sing-box-pro.sh 里的下载函数抽出来跑真实下载
+# 仓库为 Public 时无需令牌；若改回 Private，把令牌放到 /opt/sing-box/gh_token
 set -Eeuo pipefail
 
 SBP_ROOT=/tmp/troot
 SBP_API_BASE="https://api.github.com/repos/tulkun001/Sing-Box-Pro"
 SBP_REL_BASE="https://github.com/tulkun001/Sing-Box-Pro/releases/download"
-SBP_GH_TOKEN="$(tr -d ' \r\n\t' </opt/sing-box/gh_token)"
+SBP_GH_TOKEN=""
+[ -f /opt/sing-box/gh_token ] && SBP_GH_TOKEN="$(tr -d ' \r\n\t' </opt/sing-box/gh_token)"
 export SBP_GH_TOKEN
 
 # shellcheck disable=SC1090
