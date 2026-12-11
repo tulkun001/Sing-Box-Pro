@@ -173,7 +173,7 @@ WARP 10：同上 10 种，出站走 Cloudflare WARP（`warp-cli` proxy 模式，
 | `/opt/sing-box/creds.env` | 凭据（UUID / Reality Keypair / SS / AnyTLS 等） |
 | `/opt/sing-box/warp.env` | WARP 关键参数（历史兼容） |
 | `/opt/sing-box/wgcf/` | wgcf 账号与 profile（历史保留） |
-| `/var/lib/sing-box-plus/` | 引导模块工作目录（保持原名以兼容已有安装） |
+| `/var/lib/sing-box-plus/` | 依赖缓存与工作目录（保持原名以兼容已有安装） |
 
 ## 端口放行
 
