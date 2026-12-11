@@ -72,49 +72,50 @@ bash sing-box-pro.sh
    - 停止服务、移除 systemd、保留数据目录（如需全清自行删除 `/opt/sing-box`）
 
 ## 配置你的“乘客” (客户端设置) 📱💻
+
 现在服务器已经搭建好了，我们需要在你的设备上安装客户端，并用刚刚获取的配置信息连接到服务器。
 
-A. Windows 用户：使用 V2RayN
-   1. 下载 V2RayN： 访问 V2RayN GitHub Releases 下载最新版的压缩包（选择 v2rayN-Core.zip）。
-   2.解压并运行： 将下载的压缩包解压到一个你喜欢的目录，运行 v2rayN.exe。
-   3.导入配置：
-  - 在任务栏托盘找到V2RayN图标（一个小飞机），右键点击。
-  - 选择 从剪贴板导入批量URL (如果你复制了URL) 或 扫描屏幕二维码 (如果你在电脑上显示了二维码)。
-  - 你也可以手动添加：服务器 -> 添加 VLESS 服务器。然后将服务端输出的UUID、地址、端口、流控（xtls-rprx-direct）、TLS等信息一一填写。
-启用系统代理：
-在V2RayN主界面，选择你导入的服务器。
-在任务栏托盘图标右键，选择 系统代理 -> 自动配置系统代理。
-开始连接：
-确保你的服务器已选中，点击V2RayN界面的“启动”按钮或在托盘图标右键选择“启动服务”。
-测试连接： 打开浏览器，访问 https://www.google.com 或 https://ip.gs 查看你的IP地址是否已变为VPS的IP。
-B. Android 用户：使用 V2RayNG
-下载 V2RayNG：
-在Google Play商店搜索 V2RayNG 并安装。
-如果没有Google Play，可以在 V2RayNG GitHub Releases 下载最新版 apk 文件安装。
-导入配置：
-打开V2RayNG。
-点击右上角的 + 号。
-选择 扫描二维码 (扫描你VPS终端上显示的二维码) 或 从剪贴板导入 (如果你复制了URL)。
-你也可以选择 手动输入 VLESS，然后填入相应信息。
-连接：
-在V2RayNG主界面，选择你导入的服务器。
-点击右下角的圆形连接按钮 (通常是飞机图标)。
-首次连接会提示VPN权限请求，点击“允许”。
-测试连接： 打开浏览器，访问 https://www.google.com 或 https://ip.gs 确认。
-C. iOS 用户：使用 Shadowrocket 或 Quantumult X (付费)
-购买并下载客户端： 在App Store搜索 Shadowrocket (俗称小火箭) 或 Quantumult X。这些都是付费应用，需要使用非中国大陆区的Apple ID购买。
-导入配置：
-Shadowrocket:
-打开Shadowrocket，点击右上角的 + 号。
-选择 Scan QR Code (扫描二维码) 或 Add URL (复制链接)。
-Quantumult X:
-打开Quantumult X，点击右下角的小风车图标进入配置。
-点击 节点 -> 添加 -> 从剪贴板导入 或 扫描二维码。
-启动连接：
-Shadowrocket: 选择导入的节点，打开顶部的连接开关。
-Quantumult X: 启用右上角的开关。
-测试连接： 浏览器访问 https://www.google.com 确认。
+### A. Windows 用户：使用 V2RayN
 
+1. **下载 V2RayN**：访问 V2RayN GitHub Releases 下载最新版的压缩包（选择 `v2rayN-Core.zip`）。
+2. **解压并运行**：将下载的压缩包解压到一个你喜欢的目录，运行 `v2rayN.exe`。
+3. **导入配置**：
+   - 在任务栏托盘找到 V2RayN 图标（一个小飞机），右键点击。
+   - 选择 从剪贴板导入批量URL (如果你复制了URL) 或 扫描屏幕二维码 (如果你在电脑上显示了二维码)。
+   - 你也可以手动添加：服务器 -> 添加 VLESS 服务器。然后将服务端输出的 UUID、地址、端口、流控（`xtls-rprx-direct`）、TLS 等信息一一填写。
+4. **启用系统代理**：
+   - 在 V2RayN 主界面，选择你导入的服务器。
+   - 在任务栏托盘图标右键，选择 系统代理 -> 自动配置系统代理。
+5. **开始连接**：
+   - 确保你的服务器已选中，点击 V2RayN 界面的“启动”按钮或在托盘图标右键选择“启动服务”。
+6. **测试连接**：打开浏览器，访问 <https://www.google.com> 或 <https://ip.gs> 查看你的 IP 地址是否已变为 VPS 的 IP。
+
+### B. Android 用户：使用 V2RayNG
+
+1. **下载 V2RayNG**：
+   - 在 Google Play 商店搜索 V2RayNG 并安装。
+   - 如果没有 Google Play，可以在 V2RayNG GitHub Releases 下载最新版 apk 文件安装。
+2. **导入配置**：
+   - 打开 V2RayNG。
+   - 点击右上角的 + 号。
+   - 选择 扫描二维码 (扫描你 VPS 终端上显示的二维码) 或 从剪贴板导入 (如果你复制了URL)。
+   - 你也可以选择 手动输入 VLESS，然后填入相应信息。
+3. **连接**：
+   - 在 V2RayNG 主界面，选择你导入的服务器。
+   - 点击右下角的圆形连接按钮 (通常是飞机图标)。
+   - 首次连接会提示 VPN 权限请求，点击“允许”。
+4. **测试连接**：打开浏览器，访问 <https://www.google.com> 或 <https://ip.gs> 确认。
+
+### C. iOS 用户：使用 Shadowrocket 或 Quantumult X (付费)
+
+1. **购买并下载客户端**：在 App Store 搜索 Shadowrocket (俗称小火箭) 或 Quantumult X。这些都是付费应用，需要使用非中国大陆区的 Apple ID 购买。
+2. **导入配置**：
+   - **Shadowrocket**：打开 Shadowrocket，点击右上角的 + 号，选择 Scan QR Code (扫描二维码) 或 Add URL (复制链接)。
+   - **Quantumult X**：打开 Quantumult X，点击右下角的小风车图标进入配置，点击 节点 -> 添加 -> 从剪贴板导入 或 扫描二维码。
+3. **启动连接**：
+   - **Shadowrocket**：选择导入的节点，打开顶部的连接开关。
+   - **Quantumult X**：启用右上角的开关。
+4. **测试连接**：浏览器访问 <https://www.google.com> 确认。
 
 ## 部署的 20 个节点
 
