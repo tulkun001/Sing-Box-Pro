@@ -199,11 +199,13 @@ README 与 MIRROR 的可见性口径同步改回 Private，一键安装命令改
 
 | 测试 | 结果 |
 |---|---|
-| 匿名 `raw.githubusercontent.com/.../README.md` | `HTTP 200` |
-| 匿名 `releases/download/v1.13.7/sing-box-...tar.gz` | `HTTP 200` |
-| 匿名 `api.github.com/repos/tulkun001/Sing-Box-Pro` | `HTTP 200`，`private=false` |
-| 16 个 Release 资产匿名 HEAD | `Content-Length` 与 API size 全部一致 |
-| `sbp_fetch` 无令牌取 sing-box | 走匿名直链成功，`sbp_head_ok` 匿名 HEAD 通过 |
+| 匿名 `api.github.com/repos/tulkun001/Sing-Box-Pro` | `HTTP 200`，`private=false visibility=public` |
+| 匿名 `contents/<file>?ref=main` + `Accept: application/vnd.github.raw`（README / install.sh / sing-box-pro.sh / MIRROR / CHANGES） | 全部 `HTTP 200`（7589 / 2997 / 62509 / 4597 / 13756 B） |
+| **16 个 Release 资产逐个匿名 HEAD** | 全部 `HTTP 302` → `release-assets.githubusercontent.com`（带 SAS 签名，即匿名有权下载）；私有状态下这些请求会返回 `404` |
+| 302 落地地址抽查 `jq-linux-amd64` | `Location: https://release-assets.githubusercontent.com/github-production-release-asset/...` |
+
+说明：本次验证在客户端执行，未走 `sbp_fetch` 函数；`github.com:443` 直连在本机会间歇超时（`curl: (28)`），
+失败项经 `socks5h://127.0.0.1:10808` 代理重试后全部 `302`，属网络抖动而非权限问题。
 
 README 的「🔑 访问令牌（仓库为 Private，必读）」整节替换为一键安装后的单段引注：
 "本仓库为 Public，安装与下载都不需要任何令牌；令牌通道只在改回 Private 时生效"。
