@@ -4,15 +4,14 @@
 
 开箱即用 20 个节点（直连 10 + WARP 10），含端口一键切换、BBR 加速、分享链接导出等。
 
-- ✅ 已适配 Sing-box v1.13.x
-- ✅ 已固定为 v1.13.7
+- ✅ 已适配 Sing-box v1.13.x（固定 v1.13.7）
 - ✅ 支持 WARP 出站（官方 warp-cli，更高兼容性，非 wgcf）
 - ✅ 一键生成证书（自签），一键 systemd 托管
 - ✅ 更换端口后自动重写配置与放行
 - ✅ 分享链接分组打印（直连 10 / WARP 10），导入即用
 - ✅ WARP 节点，将服务器 IP “变身” 为 Cloudflare 的中性出口，Gemini/Netflix/Disney+/YouTube 等流媒体解锁
 - ✅ 新增 AnyTLS 协议（直连 + WARP 各一个），抗流量分析能力更强
-- ✅ Hysteria2 节点链接带 `pinnedPeerCertSha256`，导入 v2rayN 后可正常显示证书指纹
+- ✅ 分享链接末尾另附 2 条带 `pinnedPeerCertSha256` 的 Hysteria2 节点（直连 + WARP），适配 Xray-core v26.2.6+ 移除 `allowInsecure` 后的证书校验
 
 ✨ 默认部署内容（20 个节点）
 
@@ -27,7 +26,7 @@
 - Shadowsocks 2022（2022-blake3-aes-256-gcm）
 - Shadowsocks（aes-256-gcm）
 - TUIC v5（ALPN h3，自签证书）
-- AnyTLS（自签证书，sing-box v1.12+ 引入的新协议，抗流量分析）
+- AnyTLS（自签证书）
 
 WARP 10：（同上 10 种，出站经 Cloudflare WARP）
 
@@ -35,7 +34,7 @@ WARP 出站更利于流媒体解锁与回程质量。
 
 注意：Shadowsocks 2022 和 Shadowsocks 协议可能容易被封，不推荐使用。
 
-关于 AnyTLS： 这是 sing-box v1.12 起加入的新协议，使用标准 TLS 流量伪装，并通过 Padding 抵抗流量分析。客户端需要 sing-box 1.12+、Mihomo （Clash.Meta） 较新版本、Hiddify 较新版本，老版本 v2rayN/Shadowrocket 可能不支持。
+关于 AnyTLS：这是 sing-box v1.12 起加入的新协议，使用标准 TLS 流量伪装，并通过 Padding 抵抗流量分析。客户端需要 sing-box 1.12+、Mihomo（Clash.Meta）较新版本、Hiddify 较新版本，老版本 v2rayN / Shadowrocket 可能不支持。
 
 ## 支持系统
 
@@ -128,7 +127,7 @@ Sing-Box 启动状态：运行中
 
 ### A. Windows 用户：使用 V2RayN
 
-1. **下载 V2RayN**：访问 V2RayN GitHub Releases 下载最新版的压缩包（选择 `v2rayN-Core.zip`）。
+1. **下载 V2RayN**：访问 <https://github.com/2dust/v2rayN/releases> 下载最新版的压缩包（选择 `v2rayN-Core.zip`）。
 2. **解压并运行**：将下载的压缩包解压到一个你喜欢的目录，运行 `v2rayN.exe`。
 3. **导入配置**：
    - 在任务栏托盘找到 V2RayN 图标（一个小飞机），右键点击。
