@@ -1,41 +1,30 @@
 # Sing-Box-Pro
 
-🚀 Sing-Box-Pro 一键管理脚本（20 节点：直连 10 + WARP 10）
+🚀 Sing-Box-Pro 一键搭建多协议节点（20 节点：直连 10 + WARP 10）
 
 开箱即用 20 个节点（直连 10 + WARP 10），含端口一键切换、BBR 加速、分享链接导出等。
 
+注意：Shadowsocks 2022 和 Shadowsocks 协议可能容易被封，不推荐使用。
+
 ## 支持系统
 
-✅ Debian 11+ / Ubuntu 20.04+ / CentOS Stream 9+ / Rocky 9+ / AlmaLinux 9+ / Fedora 38+（dnf 分支）
-
-## 🔑 访问令牌（仓库为 Private，必读）
-
-本仓库是 **Private（私有）**。GitHub 的 `raw.githubusercontent.com` 与 `releases/download`
-对私有仓库的**匿名请求一律返回 404**，因此安装前需要一枚只读令牌：
-
-GitHub → Settings → Developer settings → **Fine-grained tokens** → 只勾本仓库 **Contents: Read**
-
-```bash
-install -d -m 700 /opt/sing-box
-printf '%s' 'gho_xxxxxxxx' > /opt/sing-box/gh_token && chmod 600 /opt/sing-box/gh_token
-```
-
-脚本会自动按 `SBP_GH_TOKEN` 环境变量 → `/opt/sing-box/gh_token` → `/var/lib/sing-box-plus/gh_token`
-的顺序找令牌，找到后改走 GitHub API 通道取数，资源地址本身不变。
+✅ Debian 11+ 
+✅ Ubuntu 20.04+
+✅ CentOS Stream 9+ 
+✅ Rocky 9+ 
+✅ AlmaLinux 9+ 
+✅ Fedora 38+（dnf 分支）
 
 ## 📥 一键安装
 
 ```bash
-TOKEN='gho_xxxxxxxx'
-curl -fsSL -H "Authorization: Bearer ${TOKEN}" -H "Accept: application/vnd.github.raw" \
-  -o install.sh "https://api.github.com/repos/tulkun001/Sing-Box-Pro/contents/install.sh?ref=main"
-SBP_GH_TOKEN="${TOKEN}" bash install.sh
+curl -fsSL -o install.sh https://raw.githubusercontent.com/tulkun001/Sing-Box-Pro/main/install.sh && bash install.sh
 ```
 
-令牌已经写进 `/opt/sing-box/gh_token` 的话，直接：
+wget 同样可以：
 
 ```bash
-SBP_GH_TOKEN="$(cat /opt/sing-box/gh_token)" bash install.sh
+wget -O install.sh https://raw.githubusercontent.com/tulkun001/Sing-Box-Pro/main/install.sh && bash install.sh
 ```
 
 装完后可进入管理菜单：
@@ -44,10 +33,13 @@ SBP_GH_TOKEN="$(cat /opt/sing-box/gh_token)" bash install.sh
 bash sing-box-pro.sh
 ```
 
+> 本仓库为 **Public（公开）**，安装与下载都**不需要任何令牌**。
+> 脚本内置的令牌通道（`SBP_GH_TOKEN` 环境变量 / `/opt/sing-box/gh_token`）只在仓库改回 Private 时才会生效，平时不会被触发。
+
 ## 🧭 功能菜单
 
 ```
-🚀 Sing-Box-Pro 管理脚本 v4.8.0-pro.1 🚀
+🚀 Sing-Box-Pro 一键搭建多协议节点 🚀
 脚本更新地址: https://github.com/tulkun001/Sing-Box-Pro
 =============================================================
   1) 安装/部署（20 节点）
@@ -78,6 +70,51 @@ bash sing-box-pro.sh
 5. **重启服务 → `3) 重启服务`**
 6. **卸载 → `8) 卸载`**
    - 停止服务、移除 systemd、保留数据目录（如需全清自行删除 `/opt/sing-box`）
+
+## 配置你的“乘客” (客户端设置) 📱💻
+现在服务器已经搭建好了，我们需要在你的设备上安装客户端，并用刚刚获取的配置信息连接到服务器。
+
+A. Windows 用户：使用 V2RayN
+   1. 下载 V2RayN： 访问 V2RayN GitHub Releases 下载最新版的压缩包（选择 v2rayN-Core.zip）。
+   2.解压并运行： 将下载的压缩包解压到一个你喜欢的目录，运行 v2rayN.exe。
+   3.导入配置：
+  - 在任务栏托盘找到V2RayN图标（一个小飞机），右键点击。
+  - 选择 从剪贴板导入批量URL (如果你复制了URL) 或 扫描屏幕二维码 (如果你在电脑上显示了二维码)。
+  - 你也可以手动添加：服务器 -> 添加 VLESS 服务器。然后将服务端输出的UUID、地址、端口、流控（xtls-rprx-direct）、TLS等信息一一填写。
+启用系统代理：
+在V2RayN主界面，选择你导入的服务器。
+在任务栏托盘图标右键，选择 系统代理 -> 自动配置系统代理。
+开始连接：
+确保你的服务器已选中，点击V2RayN界面的“启动”按钮或在托盘图标右键选择“启动服务”。
+测试连接： 打开浏览器，访问 https://www.google.com 或 https://ip.gs 查看你的IP地址是否已变为VPS的IP。
+B. Android 用户：使用 V2RayNG
+下载 V2RayNG：
+在Google Play商店搜索 V2RayNG 并安装。
+如果没有Google Play，可以在 V2RayNG GitHub Releases 下载最新版 apk 文件安装。
+导入配置：
+打开V2RayNG。
+点击右上角的 + 号。
+选择 扫描二维码 (扫描你VPS终端上显示的二维码) 或 从剪贴板导入 (如果你复制了URL)。
+你也可以选择 手动输入 VLESS，然后填入相应信息。
+连接：
+在V2RayNG主界面，选择你导入的服务器。
+点击右下角的圆形连接按钮 (通常是飞机图标)。
+首次连接会提示VPN权限请求，点击“允许”。
+测试连接： 打开浏览器，访问 https://www.google.com 或 https://ip.gs 确认。
+C. iOS 用户：使用 Shadowrocket 或 Quantumult X (付费)
+购买并下载客户端： 在App Store搜索 Shadowrocket (俗称小火箭) 或 Quantumult X。这些都是付费应用，需要使用非中国大陆区的Apple ID购买。
+导入配置：
+Shadowrocket:
+打开Shadowrocket，点击右上角的 + 号。
+选择 Scan QR Code (扫描二维码) 或 Add URL (复制链接)。
+Quantumult X:
+打开Quantumult X，点击右下角的小风车图标进入配置。
+点击 节点 -> 添加 -> 从剪贴板导入 或 扫描二维码。
+启动连接：
+Shadowrocket: 选择导入的节点，打开顶部的连接开关。
+Quantumult X: 启用右上角的开关。
+测试连接： 浏览器访问 https://www.google.com 确认。
+
 
 ## 部署的 20 个节点
 

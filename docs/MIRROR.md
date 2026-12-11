@@ -17,8 +17,10 @@ SBP_BRANCH=main   # 也可用环境变量 SBP_BRANCH 覆盖
 
 ## 0. 仓库可见性与令牌
 
-本仓库为 **Private**。私有仓库的 raw 与 Release 资产对匿名请求一律 404（实测 `anon raw` / `anon release` 均 `HTTP 404`），
-因此脚本需要一枚只读令牌（`Contents: Read` 即可）：
+本仓库为 **Public**，raw 与 Release 资产均可匿名访问，**安装与下载不需要任何令牌**。
+（Public 状态实测：16 个资产匿名 HEAD 的 `Content-Length` 与 API 报告的 size 完全一致，全量下载 200。）
+
+脚本保留了一层令牌兜底，仅在仓库被改回 Private 时生效（令牌只需 `Contents: Read`）：
 
 ```bash
 install -d -m 700 /opt/sing-box
@@ -28,9 +30,7 @@ printf '%s' 'gho_xxxxxxxx' > /opt/sing-box/gh_token && chmod 600 /opt/sing-box/g
 读取优先级：`SBP_GH_TOKEN` 环境变量 → `/opt/sing-box/gh_token` → `/var/lib/sing-box-plus/gh_token`。
 有令牌时，脚本对 raw 走 `contents` API（`Accept: application/vnd.github.raw`），
 对 Release 资产走 `releases/tags/<tag>` → `releases/assets/<id>`（`Accept: application/octet-stream`）。
-`sbp_head_ok` 对 release URL 改查资产清单判存在性、对 raw 用 `-r 0-0` range 请求判活（私有 raw 的 HEAD 恒失败）。
-
-> 仓库若改回 Public，删掉令牌文件即可让匿名直链重新生效，脚本无需改动。
+公开仓库下这条通道不会被触发；私有状态下 `sbp_head_ok` 会改查资产清单 / 用 `-r 0-0` range 请求判活（私有 raw 的 HEAD 恒失败）。
 
 ---
 

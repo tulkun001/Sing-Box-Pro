@@ -192,3 +192,18 @@
 
 README 与 MIRROR 的可见性口径同步改回 Private，一键安装命令改为带令牌的 API 形式；
 `tools/verify-fetch.sh` 在无令牌文件时自动降级为匿名模式，Public / Private 两种状态都能跑。
+## 13. 仓库再次转为 Public
+
+仓库切回 **Public**（`private=false visibility=public`）。**代码依旧未改**，README 里的令牌前置说明撤销，
+一键安装恢复为匿名 `curl`；令牌通道降级为"改回 Private 时的兜底"，公开状态下不会被触发。
+
+| 测试 | 结果 |
+|---|---|
+| 匿名 `raw.githubusercontent.com/.../README.md` | `HTTP 200` |
+| 匿名 `releases/download/v1.13.7/sing-box-...tar.gz` | `HTTP 200` |
+| 匿名 `api.github.com/repos/tulkun001/Sing-Box-Pro` | `HTTP 200`，`private=false` |
+| 16 个 Release 资产匿名 HEAD | `Content-Length` 与 API size 全部一致 |
+| `sbp_fetch` 无令牌取 sing-box | 走匿名直链成功，`sbp_head_ok` 匿名 HEAD 通过 |
+
+README 的「🔑 访问令牌（仓库为 Private，必读）」整节替换为一键安装后的单段引注：
+"本仓库为 Public，安装与下载都不需要任何令牌；令牌通道只在改回 Private 时生效"。
