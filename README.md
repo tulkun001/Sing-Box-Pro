@@ -4,7 +4,35 @@
 
 开箱即用 20 个节点（直连 10 + WARP 10），含端口一键切换、BBR 加速、分享链接导出等。
 
+✅ 已适配 Sing-box v1.13.x（已固定为 v1.13.7）
+✅ 支持 WARP 出站（官方 warp-cli，更高兼容性，非 wgcf）
+✅ 一键生成证书（自签），一键 systemd 托管
+✅ 更换端口后自动重写配置与放行
+✅ 分享链接分组打印（直连 10 / WARP 10），导入即用
+✅ WARP 节点，将服务器 IP “变身” 为 Cloudflare 的中性出口，Gemini/Netflix/Disney+/YouTube 等流媒体解锁
+✅ 新增 AnyTLS 协议（直连 + WARP 各一个），抗流量分析能力更强
+✅ Hysteria2 节点链接带 `pinnedPeerCertSha256`，导入 v2rayN 后可正常显示证书指纹
+
+✨ 默认部署内容（20 个节点）
+直连 10：
+
+VLESS Reality（Vision 流）
+VLESS gRPC Reality
+Trojan Reality
+VMess WS
+Hysteria2（自签证书）
+Hysteria2 + OBFS（salamander）
+Shadowsocks 2022（2022-blake3-aes-256-gcm）
+Shadowsocks（aes-256-gcm）
+TUIC v5（ALPN h3，自签证书）
+AnyTLS（自签证书，sing-box v1.12+ 引入的新协议，抗流量分析）
+WARP 10：（同上 10 种，出站经 Cloudflare WARP）
+
+WARP 出站更利于流媒体解锁与回程质量。
+
 注意：Shadowsocks 2022 和 Shadowsocks 协议可能容易被封，不推荐使用。
+
+关于 AnyTLS： 这是 sing-box v1.12 起加入的新协议，使用标准 TLS 流量伪装，并通过 Padding 抵抗流量分析。客户端需要 sing-box 1.12+、Mihomo （Clash.Meta） 较新版本、Hiddify 较新版本，老版本 v2rayN/Shadowrocket 可能不支持。
 
 ## 支持系统
 
@@ -61,12 +89,12 @@ bash sing-box-pro.sh
 3. **更换端口 → `4) 一键更换所有端口`**
    - 20 个端口全部生成不冲突的新端口
    - 自动重写 `config.json` + 放行端口 + 重启服务
-   - （已修复）一次回车即可返回主菜单
 4. **开启 BBR → `5) 一键开启 BBR`**
    - 自动检测并设置 `fq + bbr`，提高拥塞控制与队列质量
 5. **重启服务 → `3) 重启服务`**
 6. **卸载 → `8) 卸载`**
-   - 停止服务、移除 systemd、保留数据目录（如需全清自行删除 `/opt/sing-box`）
+   - 停止服务、移除 systemd unit、删除 `/opt/sing-box`
+   - 二进制与依赖缓存保留，彻底清理见文末「🧹 卸载」
 
 ## 配置你的“乘客” (客户端设置) 📱💻
 
