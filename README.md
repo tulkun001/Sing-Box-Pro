@@ -175,3 +175,22 @@ WARP 报 `illegal base64 data` 时（旧 wgcf 值）：
 rm -f /opt/sing-box/warp.env /opt/sing-box/wgcf/wgcf-profile.conf
 bash sing-box-pro.sh    # 重新选择 1) 安装/部署
 ```
+
+## 🧹 卸载
+
+在菜单选择 `8) 卸载`。若需彻底清理：
+
+```bash
+systemctl stop sing-box.service
+systemctl disable sing-box.service
+rm -f /etc/systemd/system/sing-box.service
+systemctl daemon-reload
+rm -rf /opt/sing-box
+rm -f /usr/local/bin/sing-box
+```
+
+依赖缓存留在 `/var/lib/sing-box-plus`（不删也能用，重装时可省一次下载）；要一并清掉：
+
+```bash
+rm -rf /var/lib/sing-box-plus
+```
