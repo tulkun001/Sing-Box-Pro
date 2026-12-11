@@ -4,14 +4,15 @@
 
 开箱即用 20 个节点（直连 10 + WARP 10），含端口一键切换、BBR 加速、分享链接导出等。
 
-✅ 已适配 Sing-box v1.13.x（已固定为 v1.13.7）
-✅ 支持 WARP 出站（官方 warp-cli，更高兼容性，非 wgcf）
-✅ 一键生成证书（自签），一键 systemd 托管
-✅ 更换端口后自动重写配置与放行
-✅ 分享链接分组打印（直连 10 / WARP 10），导入即用
-✅ WARP 节点，将服务器 IP “变身” 为 Cloudflare 的中性出口，Gemini/Netflix/Disney+/YouTube 等流媒体解锁
-✅ 新增 AnyTLS 协议（直连 + WARP 各一个），抗流量分析能力更强
-✅ Hysteria2 节点链接带 `pinnedPeerCertSha256`，导入 v2rayN 后可正常显示证书指纹
+- ✅ 已适配 Sing-box v1.13.x
+- ✅ 已固定为 v1.13.7
+- ✅ 支持 WARP 出站（官方 warp-cli，更高兼容性，非 wgcf）
+- ✅ 一键生成证书（自签），一键 systemd 托管
+- ✅ 更换端口后自动重写配置与放行
+- ✅ 分享链接分组打印（直连 10 / WARP 10），导入即用
+- ✅ WARP 节点，将服务器 IP “变身” 为 Cloudflare 的中性出口，Gemini/Netflix/Disney+/YouTube 等流媒体解锁
+- ✅ 新增 AnyTLS 协议（直连 + WARP 各一个），抗流量分析能力更强
+- ✅ Hysteria2 节点链接带 `pinnedPeerCertSha256`，导入 v2rayN 后可正常显示证书指纹
 
 ✨ 默认部署内容（20 个节点）
 直连 10：
