@@ -46,7 +46,24 @@ WARP 出站更利于流媒体解锁与回程质量。
 - ✅ AlmaLinux 9+
 - ✅ Fedora 38+（dnf 分支）
 
+## 开始之前你需要有一台“海外服务器” (VPS)
+
+VPS (Virtual Private Server)，直译过来就是“虚拟私人服务器”。你可以把它想象成你在国外租了一间小公寓，这间公寓有独立的网络线路，并且24小时不打烊。你的所有网络请求都会先通过这间公寓转发出去。
+
+推荐选择：初学者建议选择国外主流的 VPS 提供商，如：
+
+- Vultr: 按小时计费，配置灵活，全球节点多。
+- DigitalOcean: 界面友好，文档丰富，适合新手。
+- 搬瓦工 (BandwagonHost): 线路质量好，但价格相对较高。
+- Contabo: 价格便宜，配置高，但部分节点速度可能一般。
+
+操作系统 (OS)：强烈推荐选择 Ubuntu 22.04 LTS 或 Debian 11/12。它们稳定、易用，并且有大量的教程支持。
+
+VPS 购买教程和 SSH 连接服务器安装脚本请自行搜索教程，这里不再赘述。
+
 ## 📥 一键安装
+
+需以 root 运行（脚本启动即检查 `EUID`，非 root 直接退出）。
 
 ```bash
 curl -fsSL -o install.sh https://raw.githubusercontent.com/tulkun001/Sing-Box-Pro/main/install.sh && bash install.sh
@@ -157,7 +174,7 @@ Sing-Box 启动状态：运行中
 | 依赖 | 版本 / tag | 来源 |
 |---|---|---|
 | sing-box | `v1.13.7` | 本仓库 Release tag `v1.13.7` |
-| jq（静态兜底） | `jq-1.7.1` | 本仓库 Release tag `jq-1.7.1` / raw `bin/` |
+| jq（静态兜底） | `jq-1.7.1` | 本仓库 Release tag `jq-1.7.1` |
 | wgcf（历史兼容） | `wgcf` | 本仓库 Release tag `wgcf` |
 | cloudflare-warp | `warp` | 本仓库 Release tag `warp`（.deb / .rpm） |
 
@@ -166,6 +183,7 @@ Sing-Box 启动状态：运行中
 | 路径 | 说明 |
 |---|---|
 | `/usr/local/bin/sing-box` | sing-box 二进制 |
+| `/etc/systemd/system/sing-box.service` | systemd unit（脚本注册） |
 | `/opt/sing-box/config.json` | 主配置（自动生成） |
 | `/opt/sing-box/data/` | sing-box 数据目录 |
 | `/opt/sing-box/cert/{fullchain.pem,key.pem}` | 自签证书 |
