@@ -33,9 +33,6 @@ wget -O install.sh https://raw.githubusercontent.com/tulkun001/Sing-Box-Pro/main
 bash sing-box-pro.sh
 ```
 
-> 本仓库为 **Public（公开）**，安装与下载都**不需要任何令牌**。
-> 脚本内置的令牌通道（`SBP_GH_TOKEN` 环境变量 / `/opt/sing-box/gh_token`）只在仓库改回 Private 时才会生效，平时不会被触发。
-
 ## 🧭 功能菜单
 
 ```
