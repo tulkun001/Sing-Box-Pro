@@ -18,16 +18,17 @@
 
 直连 10：
 
-VLESS Reality（Vision 流）
-VLESS gRPC Reality
-Trojan Reality
-VMess WS
-Hysteria2（自签证书）
-Hysteria2 + OBFS（salamander）
-Shadowsocks 2022（2022-blake3-aes-256-gcm）
-Shadowsocks（aes-256-gcm）
-TUIC v5（ALPN h3，自签证书）
-AnyTLS（自签证书，sing-box v1.12+ 引入的新协议，抗流量分析）
+- VLESS Reality（Vision 流）
+- VLESS gRPC Reality
+- Trojan Reality
+- VMess WS
+- Hysteria2（自签证书）
+- Hysteria2 + OBFS（salamander）
+- Shadowsocks 2022（2022-blake3-aes-256-gcm）
+- Shadowsocks（aes-256-gcm）
+- TUIC v5（ALPN h3，自签证书）
+- AnyTLS（自签证书，sing-box v1.12+ 引入的新协议，抗流量分析）
+
 WARP 10：（同上 10 种，出站经 Cloudflare WARP）
 
 WARP 出站更利于流媒体解锁与回程质量。
