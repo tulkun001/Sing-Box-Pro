@@ -1,5 +1,7 @@
 ## 🚀 Sing-Box-Pro 一键搭建多协议节点（20 节点：直连 10 + WARP 10）
 
+本仓库源自 Alvin9999
+
 开箱即用 20 个节点（直连 10 + WARP 10），含端口一键切换、BBR 加速、分享链接导出等。
 
 - ✅ 已适配 Sing-box v1.13.x
@@ -65,8 +67,13 @@ bash sing-box-pro.sh
 ## 🧭 功能菜单
 
 ```
-🚀 Sing-Box-Pro 一键搭建多协议节点 🚀
-脚本更新地址: https://github.com/tulkun001/Sing-Box-Pro
+=============================================================
+ 🚀 Sing-Box-Pro 管理脚本 v4.8.0-pro.1 🚀
+ 脚本更新地址: https://github.com/tulkun001/Sing-Box-Pro
+
+=============================================================
+系统加速状态：已启用 BBR
+Sing-Box 启动状态：运行中
 =============================================================
   1) 安装/部署（20 节点）
   2) 查看分享链接（IPv4）
@@ -76,6 +83,7 @@ bash sing-box-pro.sh
   5) 一键开启 BBR
   8) 卸载
   0) 退出
+=============================================================
 ```
 
 ## 🚦 使用步骤
@@ -143,14 +151,6 @@ bash sing-box-pro.sh
    - **Quantumult X**：启用右上角的开关。
 4. **测试连接**：浏览器访问 <https://www.google.com> 确认。
 
-## 部署的 20 个节点
-
-直连 10：VLESS Reality（Vision）/ VLESS gRPC Reality / Trojan Reality / VMess WS /
-Hysteria2 / Hysteria2+OBFS(salamander) / Shadowsocks 2022(blake3-aes-256-gcm) /
-Shadowsocks(aes-256-gcm) / TUIC v5 / AnyTLS
-
-WARP 10：同上 10 种，出站走 Cloudflare WARP（`warp-cli` proxy 模式，本地
-`socks5://127.0.0.1:40000`）。
 
 ## 依赖版本
 
