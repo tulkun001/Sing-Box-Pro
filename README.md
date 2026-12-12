@@ -132,7 +132,7 @@ Sing-Box 启动状态：运行中
 3. **导入配置**：
    - 在任务栏托盘找到 V2RayN 图标（一个小飞机），右键点击。
    - 选择 从剪贴板导入批量URL (如果你复制了URL) 或 扫描屏幕二维码 (如果你在电脑上显示了二维码)。
-   - 你也可以手动添加：服务器 -> 添加 VLESS 服务器。然后将服务端输出的 UUID、地址、端口、流控（`xtls-rprx-direct`）、TLS 等信息一一填写。
+   - 你也可以手动添加：服务器 -> 添加 VLESS 服务器。然后将服务端输出的 UUID、地址、端口、流控（`xtls-rprx-vision`）、TLS 等信息一一填写。
 4. **启用系统代理**：
    - 在 V2RayN 主界面，选择你导入的服务器。
    - 在任务栏托盘图标右键，选择 系统代理 -> 自动配置系统代理。
@@ -144,7 +144,7 @@ Sing-Box 启动状态：运行中
 
 1. **下载 V2RayNG**：
    - 在 Google Play 商店搜索 V2RayNG 并安装。
-   - 如果没有 Google Play，可以在 V2RayNG GitHub Releases 下载最新版 apk 文件安装。
+   - 如果没有 Google Play，可以在 <https://github.com/2dust/v2rayNG/releases> 下载最新版 apk 文件安装。
 2. **导入配置**：
    - 打开 V2RayNG。
    - 点击右上角的 + 号。
