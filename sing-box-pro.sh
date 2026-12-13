@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ============================================================
 #  Sing-Box-Pro 管理脚本（20 节点：直连 10 + WARP 10）
-#  Version: v4.8.2-pro.1
+#  Version: v4.8.3-pro.1
 #  Upstream: Sing-Box-Plus v4.8.0 行为等价重构，全部资源地址指向自有仓库
 #  Repo: https://github.com/tulkun001/Sing-Box-Pro
 # ============================================================
@@ -62,9 +62,12 @@ export PATH="$SBP_BIN_DIR:$PATH"
 dl() { # 用法：dl <URL> <OUT_PATH>
   local url="$1" out="$2"
   if command -v curl >/dev/null 2>&1; then
-    curl -fsSL --retry 2 --connect-timeout 5 -o "$out" "$url"
+    # 必须有总时限：只给 --connect-timeout 时，“连上但只吐几个字节”的服务器会让整条安装流程无限挂起。
+    # 同时用 --speed-limit/--speed-time 而不是短 --max-time：30MB 的 deb 在慢链路上不该被判失败。
+    curl -fsSL --retry 2 --connect-timeout 8 --max-time 900 \
+      --speed-limit 1024 --speed-time 60 -o "$out" "$url"
   elif command -v wget >/dev/null 2>&1; then
-    timeout 15 wget -qO "$out" --tries=2 "$url"
+    timeout 900 wget -qO "$out" --tries=2 --timeout=30 "$url"
   else
     echo "[ERROR] 缺少 curl/wget：无法下载 $url"; return 1
   fi
@@ -122,6 +125,14 @@ sbp_head_ok() { # 用法：sbp_head_ok <URL> → 资产是否可下载（私有�
       id="$(sbp_api_get "/releases/tags/${tag}" 2>/dev/null | jq -r --arg a "$asset" '.assets[]?|select(.name==$a)|.id' 2>/dev/null | head -n1)"
       { [ -n "$id" ] && [ "$id" != "null" ]; }
       ;;
+    https://github.com/*/releases/latest/download/*)
+      # latest 直连路径与固定 tag 不同，API 侧要按“最新 release 里找同名资产”判定
+      rest="${url#https://github.com/}"
+      owner="${rest%%/*}"; rest="${rest#*/}"; repo="${rest%%/*}"
+      asset="${url##*/}"
+      id="$(sbp_api_get "/releases" 2>/dev/null | jq -r --arg a "$asset" '[ .[] | .assets[]? | select(.name==$a) | .id ][0]' 2>/dev/null | head -n1)"
+      { [ -n "$id" ] && [ "$id" != "null" ]; }
+      ;;
     https://raw.githubusercontent.com/*)
       rest="${url#https://raw.githubusercontent.com/}"
       owner="${rest%%/*}"; rest="${rest#*/}"
@@ -162,6 +173,23 @@ sbp_fetch() { # 用法：sbp_fetch <URL> <OUT>；先匿名直取，失败且本�
         -H "X-GitHub-Api-Version: 2022-11-28" \
         "https://api.github.com/repos/${owner}/${repo}/releases/tags/${tag}" 2>/dev/null \
         | jq -r --arg a "$asset" '.assets[]?|select(.name==$a)|.id' 2>/dev/null | head -n1)"
+      { [ -n "$id" ] && [ "$id" != "null" ]; } || return 1
+      sbp_curl -fsSL --retry 2 --connect-timeout 8 -o "$out" \
+        -H "Accept: application/octet-stream" \
+        -H "X-GitHub-Api-Version: 2022-11-28" \
+        "https://api.github.com/repos/${owner}/${repo}/releases/assets/${id}"
+      ;;
+    https://github.com/*/releases/latest/download/*)
+      # latest：先在最新 release 里按资产名找 id，再走 assets API（私有仓库必需）
+      rest="${url#https://github.com/}"
+      owner="${rest%%/*}"; rest="${rest#*/}"
+      repo="${rest%%/*}"
+      asset="${url##*/}"
+      id="$(sbp_curl -fsSL --retry 2 --connect-timeout 8 \
+        -H "Accept: application/vnd.github+json" \
+        -H "X-GitHub-Api-Version: 2022-11-28" \
+        "https://api.github.com/repos/${owner}/${repo}/releases" 2>/dev/null \
+        | jq -r --arg a "$asset" '[ .[] | .assets[]? | select(.name==$a) | .id ][0]' 2>/dev/null | head -n1)"
       { [ -n "$id" ] && [ "$id" != "null" ]; } || return 1
       sbp_curl -fsSL --retry 2 --connect-timeout 8 -o "$out" \
         -H "Accept: application/octet-stream" \
@@ -421,10 +449,14 @@ ENABLE_SS2022=${ENABLE_SS2022:-true}
 ENABLE_SS=${ENABLE_SS:-true}
 ENABLE_TUIC=${ENABLE_TUIC:-true}
 ENABLE_ANYTLS=${ENABLE_ANYTLS:-true}
+# 1 = WARP 曾被自动降级（不是用户主动关的），下次部署会重试一次并自动恢复
+WARP_AUTO_DISABLED=${WARP_AUTO_DISABLED:-0}
+# 1 = 对 creds.env 里已存在的 REALITY 偷域名做可用性复检，坏值重抽（换域名会让旧链接失效，默认关）
+SBP_REALITY_RECHECK=${SBP_REALITY_RECHECK:-0}
 
 # 常量
 SCRIPT_NAME="Sing-Box-Pro 管理脚本"
-SCRIPT_VERSION="v4.8.2-pro.1"
+SCRIPT_VERSION="v4.8.3-pro.1"
 REALITY_SERVER=${REALITY_SERVER:-www.microsoft.com}
 REALITY_SERVER_PORT=${REALITY_SERVER_PORT:-443}
 # REALITY 偷域名池：每个 reality inbound 安装时各自随机抽一个，抽中后写入 creds.env 持久化，
@@ -489,13 +521,16 @@ ensure_deps() {
 # BusyBox 的 base64 不认 -w，会落到第二分支；必须去掉换行，否则 vmess:// 链接被截断
 b64enc(){ base64 -w 0 2>/dev/null || base64 | tr -d '\n'; }
 urlenc(){ # 纯 bash urlencode（不依赖 python）
-  local s="$1" out="" c
+  # 按字节遍历：默认 UTF-8 locale 下 ${s:i:1} 取的是整个多字节字符，'$c 却只取首字节，
+  # 编码结果与 config 里的密码不一致。LC_ALL=C 让下标与长度都按字节算。
+  local LC_ALL=C
+  local s="$1" out="" c i
   for ((i=0; i<${#s}; i++)); do
     c=${s:i:1}
     case "$c" in
       [a-zA-Z0-9._~-]) out+="$c" ;;
       ' ') out+="%20" ;;
-      *) printf -v out "%s%%%02X" "$out" "'$c" ;;
+      *) printf -v c "%%%02X" "'$c"; out+="$c" ;;
     esac
   done
   printf "%s" "$out"
@@ -511,11 +546,13 @@ safe_source_env(){ # 安全 source，忽略不存在文件
 
 get_ip4(){ # 取本机出口 IPv4：本机路由推导，不访问任何外部回显服务
   local ip="${SBP_PUBLIC_IP:-}"
-  if [[ -z "$ip" ]]; then
-    ip=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}')
+  # 取不到 IP 不能升级成脚本退出：管道里任一命令非零（无 ip 命令 / 无默认路由）都会被 pipefail 放大，
+  # 而 set -e 在函数体内生效，结果就是选 2) 后整个脚本静默退出。每处探测都吞掉退出码。
+  if [[ -z "$ip" ]] && command -v ip >/dev/null 2>&1; then
+    ip=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}' || true)
   fi
-  if [[ -z "$ip" ]]; then
-    ip=$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9]+(\.[0-9]+){3}$' | grep -vE '^127\.' | head -n1)
+  if [[ -z "$ip" ]] && command -v hostname >/dev/null 2>&1; then
+    ip=$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9]+(\.[0-9]+){3}$' | grep -vE '^127\.' | head -n1 || true)
   fi
   # NAT / 容器型 VPS：路由源地址是内网段，外部无法直连，链接会失效
   case "$ip" in
@@ -531,8 +568,8 @@ get_ip4(){ # 取本机出口 IPv4：本机路由推导，不访问任何外部�
 
 get_ip6(){ # 取本机出口 IPv6（无 IPv6 则返回空）
   local ip="${SBP_PUBLIC_IP6:-}"
-  if [[ -z "$ip" ]]; then
-    ip=$(ip -6 route get 2606:4700:4700::1111 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}')
+  if [[ -z "$ip" ]] && command -v ip >/dev/null 2>&1; then
+    ip=$(ip -6 route get 2606:4700:4700::1111 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}' || true)
   fi
   echo "${ip:-}"
 }
@@ -546,7 +583,9 @@ fmt_host_for_uri(){
   [[ "$ip" == *:* ]] && printf '[%s]' "$ip" || printf '%s' "$ip"
 }
 
-is_uuid(){ [[ "$1" =~ ^[0-9a-fA-F-]{36}$ ]]; }
+# 必须校验分段结构：只判长度会把 36 个连字符 / 36 个 0 当成合法 UUID，
+# 这种值能通过 sing-box check，客户端却全部握手失败，排查成本极高
+is_uuid(){ [[ "$1" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; }
 
 ensure_dirs(){
   mkdir -p "$SB_DIR" "$DATA_DIR" "$CERT_DIR" "$WGCF_DIR"
@@ -662,6 +701,7 @@ ENABLE_SS=$ENABLE_SS
 ENABLE_TUIC=$ENABLE_TUIC
 ENABLE_ANYTLS=$ENABLE_ANYTLS
 ENABLE_WARP=$ENABLE_WARP
+WARP_AUTO_DISABLED=$WARP_AUTO_DISABLED
 REALITY_SERVER=$REALITY_SERVER
 REALITY_SERVER_PORT=$REALITY_SERVER_PORT
 GRPC_SERVICE=$GRPC_SERVICE
@@ -764,7 +804,10 @@ mk_cert(){
   local crt="$CERT_DIR/fullchain.pem" key="$CERT_DIR/key.pem" cnf rc=0
   if [[ ! -s "$crt" || ! -s "$key" ]]; then
     ensure_dirs
-    cnf=$(mktemp) || return 1
+    # 走 mk_tmp 而不是裸 mktemp：临时配置进 TMP_DIRS，Ctrl-C / SIGTERM 时由 trap 一并清掉，
+    # 不会在 /tmp 里堆 tmp.XXXXXX（openssl 之前被中断时原写法必残留）。
+    mk_tmp || return 1
+    cnf="$MKTMP_OUT/openssl.cnf"
     cat > "$cnf" <<EOF
 [req]
 distinguished_name = dn
@@ -803,9 +846,13 @@ ensure_creds(){
   is_uuid "$UUID" || UUID=$(gen_uuid)
   [[ -z "${HY2_PWD:-}" ]] && HY2_PWD=$(rand_b64_32)
   if [[ -z "${REALITY_PRIV:-}" || -z "${REALITY_PUB:-}" || -z "${REALITY_SID:-}" ]]; then
-    readarray -t RKP < <(gen_reality)
+    readarray -t RKP < <(gen_reality || true)
     REALITY_PRIV=$(printf "%s\n" "${RKP[@]}" | awk '/PrivateKey/{print $2}')
     REALITY_PUB=$(printf "%s\n" "${RKP[@]}" | awk '/PublicKey/{print $2}')
+    # 空密钥会被原样写进 creds.env：jq 照样能生成 JSON，直到 sing-box check 才报“配置无效”，
+    # 用户会去查配置而不是二进制，所以在这里就把失败归因说清楚。
+    [[ -n "$REALITY_PRIV" && -n "$REALITY_PUB" ]] \
+      || { err "REALITY 密钥生成失败：$BIN_PATH generate reality-keypair 无输出"; return 1; }
     REALITY_SID=$(rand_hex8)
   fi
   [[ -z "${HY2_PWD2:-}" ]] && HY2_PWD2=$(rand_b64_32)
@@ -821,51 +868,21 @@ ensure_creds(){
   [[ -z "${RS_VRW:-}" ]] && RS_VRW=$(pick_reality_safe)   # vless-reality-warp
   [[ -z "${RS_GRW:-}" ]] && RS_GRW=$(pick_reality_safe)   # vless-grpc-reality-warp
   [[ -z "${RS_TRW:-}" ]] && RS_TRW=$(pick_reality_safe)   # trojan-reality-warp
+
+  # 已抽到的域名默认保留（换域名会让所有旧链接失效）；但域名被墙/关掉 TLS1.3 后
+  # 原值会永久固化，表现为“能导入、连不上”且无提示。SBP_REALITY_RECHECK=1 时复检并重抽坏值。
+  if [[ "${SBP_REALITY_RECHECK:-0}" = "1" ]]; then
+    local _v _d
+    for _v in RS_VR RS_GR RS_TR RS_VRW RS_GRW RS_TRW; do
+      _d="${!_v:-}"
+      if [[ -n "$_d" ]] && ! reality_domain_ok "$_d"; then
+        printf -v "$_v" '%s' "$(pick_reality_safe)"
+        warn "REALITY 偷域名不可用，已重抽：$_d -> ${!_v}"
+      fi
+    done
+  fi
   save_creds
 }
-
-# ===== WARP（wgcf） =====
-WGCF_BIN=/usr/local/bin/wgcf
-install_wgcf_disabled(){
-  [[ -x "$WGCF_BIN" ]] && return 0
-  local GOA url tmp
-  case "$(arch_map)" in
-    amd64) GOA=amd64;; arm64) GOA=arm64;; armv7) GOA=armv7;; 386) GOA=386;;
-    *) err "wgcf 无当前架构（$(uname -m)）对应资产"; return 1;;
-  esac
-  url=$(sbp_api_get "/releases/tags/${SBP_TAG_WGCF}" \
-        | jq -r ".assets[]? | select(.name|test(\"linux_${GOA}$\")) | .browser_download_url" 2>/dev/null | head -n1)
-  # 私有仓库 / 限流兜底：按固定命名拼
-  [[ -z "$url" || "$url" = "null" ]] && url="${SBP_REL_BASE}/${SBP_TAG_WGCF}/wgcf_linux_${GOA}"
-  [[ -n "$url" ]] || { warn "获取 wgcf 下载地址失败"; sbp_hint_mirror "${SBP_REL_BASE}/${SBP_TAG_WGCF}/wgcf_linux_${GOA}"; return 1; }
-  mk_tmp || return 1; tmp="$MKTMP_OUT"
-  if ! sbp_fetch "$url" "$tmp/wgcf" || [[ ! -s "$tmp/wgcf" ]]; then
-    rm -rf "$tmp"; warn "wgcf 下载失败：$url"
-    sbp_hint_mirror "$url" "Releases tag ${SBP_TAG_WGCF} 下放 wgcf_linux_${GOA}"; return 1
-  fi
-  # 0 字节文件或非 ELF 直接判失败：否则 install 会把空文件装进 /usr/local/bin，
-  # 直到执行 wgcf 才报 Exec format error。
-  if [[ "$(head -c 4 "$tmp/wgcf" 2>/dev/null | od -An -tx1 | tr -d ' \n')" != "7f454c46" ]]; then
-    rm -rf "$tmp"; warn "wgcf 不是有效 ELF（架构不符或下载损坏）：$url"; return 1
-  fi
-  install -m0755 "$tmp/wgcf" "$WGCF_BIN" || { rm -rf "$tmp"; return 1; }
-  rm -rf "$tmp"
-}
-
-# —— Base64 清理 + 补齐：去掉引号/空白，长度 %4==2 补“==”，%4==3 补“=” ——
-pad_b64(){
-  local s="${1:-}"
-  # 去引号/空格/回车
-  s="$(printf '%s' "$s" | tr -d '\r\n\" ')"
-  # 去掉已有尾随 =，按需重加
-  s="${s%%=*}"
-  local rem=$(( ${#s} % 4 ))
-  if   (( rem == 2 )); then s="${s}=="
-  elif (( rem == 3 )); then s="${s}="
-  fi
-  printf '%s' "$s"
-}
-
 
 # 部署前预检：cloudflare-warp 只提供 deb / rpm，其他发行版直接降级为"仅直连节点"，
 # 避免把 warp outbound 写进 config 却在系统上根本装不上客户端。
@@ -875,7 +892,10 @@ precheck_warp_support(){
     return 0
   fi
   err "当前系统没有 apt / yum / dnf，cloudflare-warp 无可用安装包"
-  err "自动关闭 WARP 节点，只部署 10 个直连节点（需要 WARP 请改用 Debian / Ubuntu / RHEL 系）"
+  err "自动关闭 WARP：本次只部署 10 个直连节点（需要 WARP 请改用 Debian / Ubuntu / RHEL 系）"
+  # 区分“用户显式关闭”与“自动降级”：只置 WARP_AUTO_DISABLED 标记，不把 ENABLE_WARP 永久写死，
+  # 否则用户装好 warp-cli 后脚本也永远不会再尝试（见 write_config 的自动恢复逻辑）。
+  WARP_AUTO_DISABLED=1
   ENABLE_WARP=false
   save_env
   return 1
@@ -891,7 +911,9 @@ WARP_SOCKS_PORT="${WARP_SOCKS_PORT:-40000}"
 install_warpcli(){
   command -v warp-cli >/dev/null 2>&1 && return 0
   local goarch tmp pkg
-  goarch="$(arch_map)"
+  # 不判 arch_map 的返回值时，goarch 为空会拼出 cloudflare-warp_.deb，
+  # 下载 404 后提示“请上传 cloudflare-warp_amd64.deb”，把架构不支持伪装成仓库缺文件。
+  goarch="$(arch_map)" || { err "当前架构无 cloudflare-warp 安装包：$(uname -m)"; return 1; }
   mk_tmp || return 1; tmp="$MKTMP_OUT"
 
   if command -v apt-get >/dev/null 2>&1; then
@@ -1095,58 +1117,6 @@ PYEOF
   return 0
 }
 
-# ===== WARP（wgcf）配置生成/修复（已废弃/不再默认使用，保留旧代码以兼容历史） =====
-
-ensure_wgcf_profile(){
-  [[ "${ENABLE_WARP:-true}" == "true" ]] || return 0
-
-  # 先尝试读取旧 env，并做一次规范化补齐
-  if load_warp 2>/dev/null; then
-    WARP_PRIVATE_KEY="$(pad_b64 "${WARP_PRIVATE_KEY:-}")"
-    WARP_PEER_PUBLIC_KEY="$(pad_b64 "${WARP_PEER_PUBLIC_KEY:-}")"
-    # 允许之前没写 reserved，给默认 0
-    : "${WARP_RESERVED_1:=0}" "${WARP_RESERVED_2:=0}" "${WARP_RESERVED_3:=0}"
-    save_warp
-    # 如果关键字段都在，就直接用旧的（已经补齐），无需重建
-    if [[ -n "$WARP_PRIVATE_KEY" && -n "$WARP_PEER_PUBLIC_KEY" && -n "${WARP_ENDPOINT_HOST:-}" && -n "${WARP_ENDPOINT_PORT:-}" ]]; then
-      return 0
-    fi
-  fi
-
-  # 走到这里说明旧 env 不完整；开始用 wgcf 重建
-  install_wgcf_disabled || { warn "wgcf 安装失败，禁用 WARP 节点"; ENABLE_WARP=false; save_env; return 0; }
-
-  local wd="$SB_DIR/wgcf"; mkdir -p "$wd"
-  if [[ ! -f "$wd/wgcf-account.toml" ]]; then
-    "$WGCF_BIN" register --accept-tos --config "$wd/wgcf-account.toml" >/dev/null
-  fi
-  "$WGCF_BIN" generate --config "$wd/wgcf-account.toml" --profile "$wd/wgcf-profile.conf" >/dev/null
-
-  local prof="$wd/wgcf-profile.conf"
-  # 提取并规范化
-  WARP_PRIVATE_KEY="$(pad_b64 "$(awk -F'= *' '/^PrivateKey/{gsub(/\r/,"");print $2; exit}' "$prof")")"
-  WARP_PEER_PUBLIC_KEY="$(pad_b64 "$(awk -F'= *' '/^PublicKey/{gsub(/\r/,"");print $2; exit}' "$prof")")"
-
-  # Endpoint 可能是域名或 [IPv6]:port
-  local ep host port
-  ep="$(awk -F'= *' '/^Endpoint/{gsub(/\r/,"");print $2; exit}' "$prof" | tr -d '" ')"
-  if [[ "$ep" =~ ^\[(.+)\]:(.+)$ ]]; then host="${BASH_REMATCH[1]}"; port="${BASH_REMATCH[2]}"; else host="${ep%:*}"; port="${ep##*:}"; fi
-  WARP_ENDPOINT_HOST="$host"
-  WARP_ENDPOINT_PORT="$port"
-
-  # 内网地址与 reserved
-  local ad rs
-  ad="$(awk -F'= *' '/^Address/{gsub(/\r/,"");print $2; exit}' "$prof" | tr -d '" ')"
-  WARP_ADDRESS_V4="${ad%%,*}"
-  WARP_ADDRESS_V6="${ad##*,}"
-  rs="$(awk -F'= *' '/^Reserved/{gsub(/\r/,"");print $2; exit}' "$prof" | tr -d '" ')"
-  WARP_RESERVED_1="${rs%%,*}"; rs="${rs#*,}"
-  WARP_RESERVED_2="${rs%%,*}"; WARP_RESERVED_3="${rs##*,}"
-  : "${WARP_RESERVED_1:=0}" "${WARP_RESERVED_2:=0}" "${WARP_RESERVED_3:=0}"
-
-  save_warp
-}
-
 # ===== 依赖与安装 =====
 # （原 install_deps 只支持 apt 且与 ensure_deps 重复，已移除：依赖统一走 ensure_deps/sbp_bootstrap）
 
@@ -1190,14 +1160,19 @@ install_singbox() {
   fi
   if [[ -z "$url" || "$url" = "null" ]]; then
     # 私有仓库 / API 限流兜底：按固定命名直连 Release 资产
-    local ver="${tag#v}"
-    [[ "$tag" = "latest" ]] && ver=""
+    # latest 的直连路径是 /releases/latest/download/，不是 /releases/download/latest/
+    local ver="${tag#v}" dl_prefix
+    if [[ "$tag" = "latest" ]]; then
+      ver=""; dl_prefix="${SBP_REPO_URL}/releases/latest/download"
+    else
+      dl_prefix="${SBP_REL_BASE}/${tag}"
+    fi
     for ext in tar.gz tar.xz zip; do
-      url="${SBP_REL_BASE}/${tag}/sing-box-${ver:+${ver}-}linux-${arch}.${ext}"
+      url="${dl_prefix}/sing-box-${ver:+${ver}-}linux-${arch}.${ext}"
       sbp_head_ok "$url" && break || url=""
     done
   fi
-  [[ -n "$url" ]] || { err "下载 sing-box 失败：未匹配到发行包（arch=${arch} tag=${tag})"; sbp_hint_mirror "${SBP_REL_BASE}/${tag}/sing-box-*-linux-${arch}.tar.gz" "Releases tag ${tag}"; return 1; }
+  [[ -n "$url" ]] || { err "下载 sing-box 失败：未匹配到发行包（arch=${arch} tag=${tag})"; sbp_hint_mirror "${SBP_REPO_URL}/releases/tag/${tag}" "Releases tag ${tag}"; return 1; }
 
 
   mk_tmp || return 1; tmp="$MKTMP_OUT"; pkg="${tmp}/pkg"
@@ -1205,13 +1180,35 @@ install_singbox() {
     rm -rf "$tmp"; err "下载 sing-box 失败"; return 1
   fi
 
-  # 解压
+  # 可选完整性校验：发布目录里带 SHA256SUMS 就校验；没有则明确提示跳过，而不是静默默认可信
+  if command -v sha256sum >/dev/null 2>&1; then
+    local sums="${tmp}/SHA256SUMS" asset sha_want sha_got
+    asset="${url##*/}"
+    if sbp_fetch "$(dirname "$url")/SHA256SUMS" "$sums" >/dev/null 2>&1; then
+      sha_want="$(awk -v f="$asset" '$2==f || $2=="*"f {print $1; exit}' "$sums" 2>/dev/null)"
+      if [[ -n "${sha_want:-}" ]]; then
+        sha_got="$(sha256sum "$pkg" | awk '{print $1}')"
+        if [[ "$sha_got" != "$sha_want" ]]; then
+          rm -rf "$tmp"; err "校验失败：发布包 SHA256 不匹配（${asset}）"; return 1
+        fi
+        ok "SHA256 校验通过：${asset}"
+      else
+        warn "SHA256SUMS 中无 ${asset} 条目，跳过完整性校验"
+      fi
+    else
+      warn "未获取到 SHA256SUMS，跳过完整性校验（发布目录未提供）"
+    fi
+  else
+    warn "系统缺少 sha256sum，跳过完整性校验"
+  fi
+
+  # 解压（解压失败必须报错返回，否则后面 find 不到二进制只会给出误导性提示）
   if echo "$url" | grep -qE '\.tar\.gz$|\.tgz$'; then
-    tar -xzf "$pkg" -C "$tmp"
+    tar -xzf "$pkg" -C "$tmp" || { rm -rf "$tmp"; err "解压失败：$url"; return 1; }
   elif echo "$url" | grep -qE '\.tar\.xz$'; then
-    tar -xJf "$pkg" -C "$tmp"
+    tar -xJf "$pkg" -C "$tmp" || { rm -rf "$tmp"; err "解压失败：$url"; return 1; }
   elif echo "$url" | grep -qE '\.zip$'; then
-    unzip -q "$pkg" -d "$tmp"
+    unzip -q "$pkg" -d "$tmp" || { rm -rf "$tmp"; err "解压失败：$url"; return 1; }
   else
     rm -rf "$tmp"; err "未知包格式：$url"; return 1
   fi
@@ -1221,7 +1218,14 @@ install_singbox() {
   bin="$(find "$tmp" -type f -name 'sing-box' | head -n1)"
   [[ -n "$bin" ]] || { rm -rf "$tmp"; err "解压失败：未找到 sing-box 可执行文件"; return 1; }
 
-  install -m 0755 "$bin" "$BIN_PATH"
+  # 安装失败不能继续打印“安装完成”：只读根分区、无权限、磁盘满是常见失败点
+  if ! install -m 0755 "$bin" "$BIN_PATH"; then
+    rm -rf "$tmp"; err "安装失败：无法写入 $BIN_PATH（检查权限 / 是否只读文件系统 / 磁盘空间）"; return 1
+  fi
+  # 装完立刻验活：install 返回 0 也可能装了个架构不符或损坏的二进制
+  if ! "$BIN_PATH" version >/dev/null 2>&1; then
+    rm -rf "$tmp"; err "安装后自检失败：$BIN_PATH 无法运行（架构不符或文件损坏）"; return 1
+  fi
   rm -rf "$tmp"
   info "安装完成：$("$BIN_PATH" version | head -n1)"
 }
@@ -1264,10 +1268,22 @@ write_config(){
 
   # WARP 客户端起不来就立刻降级：否则配置里保留 warp 出站，而 sing-box check
   # 不校验出站可达性，用户会拿到 10 个永远连不上的节点。
+  # 但降级要可恢复：ENABLE_WARP=false 一旦写进 env.conf 就再也不会重试，用户装好 warp-cli 也没救。
+  if [[ "${ENABLE_WARP:-true}" != "true" && "${WARP_AUTO_DISABLED:-0}" = "1" ]]; then
+    info "检测到 WARP 曾自动降级，重新尝试启用 ..."
+    ENABLE_WARP=true
+    if ensure_warpcli_proxy; then
+      WARP_AUTO_DISABLED=0; save_env
+      ok "WARP 已恢复启用"
+    else
+      ENABLE_WARP=false; WARP_AUTO_DISABLED=1; save_env
+      warn "WARP 仍不可用，继续按 10 个直连节点部署"
+    fi
+  fi
   if [[ "${ENABLE_WARP:-true}" == "true" ]]; then
     if ! ensure_warpcli_proxy; then
-      warn "WARP 客户端不可用，自动关闭 WARP 节点"
-      ENABLE_WARP=false; save_env
+      warn "WARP 客户端不可用，自动降级为仅直连节点"
+      ENABLE_WARP=false; WARP_AUTO_DISABLED=1; save_env
     fi
   fi
 
@@ -1312,7 +1328,10 @@ write_config(){
   {
     log:{level:"info", timestamp:true},
   dns:{ servers:[ {type:"https", tag:"dns-remote", server:"1.1.1.1", server_port:443, path:"/dns-query"}, {type:"udp", tag:"dns-local", server:"8.8.8.8"} ], strategy:"prefer_ipv4" },
-  inbounds:[
+  # WARP 关闭时只留 10 个直连 inbound：原来无条件写 20 条，导致提示说“只部署 10 个直连节点”，
+  # 实际却生成 20 个可连节点（warp 组退化成 direct），排障时对不上。
+  inbounds: (
+    if $ENABLE_WARP=="true" then [
       (inbound_vless_flow($P1; $RS_VR) + {tag:"vless-reality"}),
       (inbound_vless($P2; $RS_GR) + {tag:"vless-grpcr", transport:{type:"grpc", service_name:$GRPC}}),
       (inbound_trojan($P3; $RS_TR) + {tag:"trojan-reality"}),
@@ -1334,7 +1353,19 @@ write_config(){
       (inbound_ss($PW8) + {tag:"ss-warp"}),
       (inbound_tuic($PW9) + {tag:"tuic-v5-warp"}),
       (inbound_anytls($PW10) + {tag:"anytls-warp"})
-    ],
+    ] else [
+      (inbound_vless_flow($P1; $RS_VR) + {tag:"vless-reality"}),
+      (inbound_vless($P2; $RS_GR) + {tag:"vless-grpcr", transport:{type:"grpc", service_name:$GRPC}}),
+      (inbound_trojan($P3; $RS_TR) + {tag:"trojan-reality"}),
+      (inbound_hy2($P4) + {tag:"hy2"}),
+      (inbound_vmess_ws($P5) + {tag:"vmess-ws"}),
+      (inbound_hy2_obfs($P6) + {tag:"hy2-obfs"}),
+      (inbound_ss2022($P7) + {tag:"ss2022"}),
+      (inbound_ss($P8) + {tag:"ss"}),
+      (inbound_tuic($P9) + {tag:"tuic-v5"}),
+      (inbound_anytls($P10) + {tag:"anytls"})
+    ] end
+  ),
     outbounds: (
       if $ENABLE_WARP=="true" then
         [{type:"direct", tag:"direct"}, {type:"block", tag:"block"}, warp_outbound]
@@ -1455,14 +1486,16 @@ close_firewall_ports(){ # 回收旧端口规则：换端口时调用，参数为
 print_links_grouped(){
   ensure_dirs
   load_env
-  load_creds || die "creds.env 缺失或损坏，请重新执行 1) 部署"
-  load_ports || die "ports.env 缺失或损坏，请重新执行 1) 部署"
+  # 读不到凭据/端口只回菜单：die 会 exit 整个进程，用户点个 2) 就被踢出脚本
+  load_creds || { err "creds.env 缺失或损坏，请重新执行 1) 部署"; return 1; }
+  load_ports || { err "ports.env 缺失或损坏，请重新执行 1) 部署"; return 1; }
   # 证书失败不能在 set -u 下崩掉：CRT_SHA256 置空，跳过 pinnedPeerCertSha256 段
   if ! mk_cert; then
     warn "证书不可用：跳过 pinnedPeerCertSha256 节点，其余链接照常输出"
     CRT_SHA256=""
   fi
-  local mode="${1:-4}" ip host
+  local mode="${1:-4}" ip host warp_on=0
+  [[ "${ENABLE_WARP:-true}" == "true" ]] && warp_on=1
   if [[ "$mode" == "6" ]]; then
     ip="$(get_ip6)"
     if [[ -z "$ip" ]]; then
@@ -1480,8 +1513,9 @@ print_links_grouped(){
   links_direct+=("vless://${UUID}@${host}:${PORT_VLESS_GRPCR}?encryption=none&security=reality&sni=${RS_GR}&fp=chrome&pbk=${REALITY_PUB}&sid=${REALITY_SID}&type=grpc&serviceName=${GRPC_SERVICE}#vless-grpc-reality")
   links_direct+=("trojan://${UUID}@${host}:${PORT_TROJANR}?security=reality&sni=${RS_TR}&fp=chrome&pbk=${REALITY_PUB}&sid=${REALITY_SID}&type=tcp#trojan-reality")
   links_direct+=("hy2://$(urlenc "${HY2_PWD}")@${host}:${PORT_HY2}?insecure=1&allowInsecure=1&sni=${REALITY_SERVER}#hysteria2")
+  # vmess 的 add 也用 host（IPv6 带 []）：裸 IPv6 在部分客户端里会被拼成错误地址
   local VMESS_JSON; VMESS_JSON=$(cat <<JSON
-{"v":"2","ps":"vmess-ws","add":"${ip}","port":"${PORT_VMESS_WS}","id":"${UUID}","aid":"0","net":"ws","type":"none","host":"","path":"${VMESS_WS_PATH}","tls":""}
+{"v":"2","ps":"vmess-ws","add":"${host}","port":"${PORT_VMESS_WS}","id":"${UUID}","aid":"0","net":"ws","type":"none","host":"","path":"${VMESS_WS_PATH}","tls":""}
 JSON
   )
   links_direct+=("vmess://$(printf "%s" "$VMESS_JSON" | b64enc)")
@@ -1491,35 +1525,43 @@ JSON
   links_direct+=("tuic://${UUID}:$(urlenc "${UUID}")@${host}:${PORT_TUIC}?congestion_control=bbr&alpn=h3&insecure=1&allowInsecure=1&sni=${REALITY_SERVER}#tuic-v5")
   links_direct+=("anytls://$(urlenc "${ANYTLS_PWD}")@${host}:${PORT_ANYTLS}?insecure=1&sni=${REALITY_SERVER}#anytls")
 
-  # WARP 9
-  links_warp+=("vless://${UUID}@${host}:${PORT_VLESSR_W}?encryption=none&flow=xtls-rprx-vision&security=reality&sni=${RS_VRW}&fp=chrome&pbk=${REALITY_PUB}&sid=${REALITY_SID}&type=tcp#vless-reality-warp")
-  links_warp+=("vless://${UUID}@${host}:${PORT_VLESS_GRPCR_W}?encryption=none&security=reality&sni=${RS_GRW}&fp=chrome&pbk=${REALITY_PUB}&sid=${REALITY_SID}&type=grpc&serviceName=${GRPC_SERVICE}#vless-grpc-reality-warp")
-  links_warp+=("trojan://${UUID}@${host}:${PORT_TROJANR_W}?security=reality&sni=${RS_TRW}&fp=chrome&pbk=${REALITY_PUB}&sid=${REALITY_SID}&type=tcp#trojan-reality-warp")
-  links_warp+=("hy2://$(urlenc "${HY2_PWD}")@${host}:${PORT_HY2_W}?insecure=1&allowInsecure=1&sni=${REALITY_SERVER}#hysteria2-warp")
-  local VMESS_JSON_W; VMESS_JSON_W=$(cat <<JSON
-{"v":"2","ps":"vmess-ws-warp","add":"${ip}","port":"${PORT_VMESS_WS_W}","id":"${UUID}","aid":"0","net":"ws","type":"none","host":"","path":"${VMESS_WS_PATH}","tls":""}
+  # WARP 10 条：config 里没有这些 inbound 时不能再打印，否则用户导入 10 个连不上的节点
+  if (( warp_on == 1 )); then
+    links_warp+=("vless://${UUID}@${host}:${PORT_VLESSR_W}?encryption=none&flow=xtls-rprx-vision&security=reality&sni=${RS_VRW}&fp=chrome&pbk=${REALITY_PUB}&sid=${REALITY_SID}&type=tcp#vless-reality-warp")
+    links_warp+=("vless://${UUID}@${host}:${PORT_VLESS_GRPCR_W}?encryption=none&security=reality&sni=${RS_GRW}&fp=chrome&pbk=${REALITY_PUB}&sid=${REALITY_SID}&type=grpc&serviceName=${GRPC_SERVICE}#vless-grpc-reality-warp")
+    links_warp+=("trojan://${UUID}@${host}:${PORT_TROJANR_W}?security=reality&sni=${RS_TRW}&fp=chrome&pbk=${REALITY_PUB}&sid=${REALITY_SID}&type=tcp#trojan-reality-warp")
+    links_warp+=("hy2://$(urlenc "${HY2_PWD}")@${host}:${PORT_HY2_W}?insecure=1&allowInsecure=1&sni=${REALITY_SERVER}#hysteria2-warp")
+    local VMESS_JSON_W; VMESS_JSON_W=$(cat <<JSON
+{"v":"2","ps":"vmess-ws-warp","add":"${host}","port":"${PORT_VMESS_WS_W}","id":"${UUID}","aid":"0","net":"ws","type":"none","host":"","path":"${VMESS_WS_PATH}","tls":""}
 JSON
-  )
-  links_warp+=("vmess://$(printf "%s" "$VMESS_JSON_W" | b64enc)")
-  links_warp+=("hy2://$(urlenc "${HY2_PWD2}")@${host}:${PORT_HY2_OBFS_W}?insecure=1&allowInsecure=1&sni=${REALITY_SERVER}&alpn=h3&obfs=salamander&obfs-password=$(urlenc "${HY2_OBFS_PWD}")#hysteria2-obfs-warp")
-  links_warp+=("ss://$(printf "%s" "2022-blake3-aes-256-gcm:${SS2022_KEY}" | b64enc)@${host}:${PORT_SS2022_W}#ss2022-warp")
-  links_warp+=("ss://$(printf "%s" "aes-256-gcm:${SS_PWD}" | b64enc)@${host}:${PORT_SS_W}#ss-warp")
-  links_warp+=("tuic://${UUID}:$(urlenc "${UUID}")@${host}:${PORT_TUIC_W}?congestion_control=bbr&alpn=h3&insecure=1&allowInsecure=1&sni=${REALITY_SERVER}#tuic-v5-warp")
-  links_warp+=("anytls://$(urlenc "${ANYTLS_PWD}")@${host}:${PORT_ANYTLS_W}?insecure=1&sni=${REALITY_SERVER}#anytls-warp")
+    )
+    links_warp+=("vmess://$(printf "%s" "$VMESS_JSON_W" | b64enc)")
+    links_warp+=("hy2://$(urlenc "${HY2_PWD2}")@${host}:${PORT_HY2_OBFS_W}?insecure=1&allowInsecure=1&sni=${REALITY_SERVER}&alpn=h3&obfs=salamander&obfs-password=$(urlenc "${HY2_OBFS_PWD}")#hysteria2-obfs-warp")
+    links_warp+=("ss://$(printf "%s" "2022-blake3-aes-256-gcm:${SS2022_KEY}" | b64enc)@${host}:${PORT_SS2022_W}#ss2022-warp")
+    links_warp+=("ss://$(printf "%s" "aes-256-gcm:${SS_PWD}" | b64enc)@${host}:${PORT_SS_W}#ss-warp")
+    links_warp+=("tuic://${UUID}:$(urlenc "${UUID}")@${host}:${PORT_TUIC_W}?congestion_control=bbr&alpn=h3&insecure=1&allowInsecure=1&sni=${REALITY_SERVER}#tuic-v5-warp")
+    links_warp+=("anytls://$(urlenc "${ANYTLS_PWD}")@${host}:${PORT_ANYTLS_W}?insecure=1&sni=${REALITY_SERVER}#anytls-warp")
+  fi
 
-echo -e "${C_BLUE}${C_BOLD}分享链接（20 个）${C_RESET}"
+  echo -e "${C_BLUE}${C_BOLD}分享链接（$(( 10 + warp_on * 10 )) 个）${C_RESET}"
   hr
   echo -e "${C_CYAN}${C_BOLD}【直连节点（10）】${C_RESET}（vless-reality / vless-grpc-reality / trojan-reality / vmess-ws / hy2 / hy2-obfs / ss2022 / ss / tuic / anytls）"
   for l in "${links_direct[@]}"; do echo "  $l"; done
   hr
-  echo -e "${C_CYAN}${C_BOLD}【WARP 节点（10）】${C_RESET}（同上 10 种，带 -warp）"
-  echo -e "${C_DIM}说明：带 -warp 的 10 个节点走 Cloudflare WARP 出口，流媒体解锁更友好${C_RESET}"
-  for l in "${links_warp[@]}"; do echo "  $l"; done
-  hr
+  if (( warp_on == 1 )); then
+    echo -e "${C_CYAN}${C_BOLD}【WARP 节点（10）】${C_RESET}（同上 10 种，带 -warp）"
+    echo -e "${C_DIM}说明：带 -warp 的 10 个节点走 Cloudflare WARP 出口，流媒体解锁更友好${C_RESET}"
+    for l in "${links_warp[@]}"; do echo "  $l"; done
+    hr
+  else
+    echo -e "${C_DIM}WARP 已关闭：只部署/输出 10 个直连节点${C_RESET}"
+    hr
+  fi
   if [[ -n "${CRT_SHA256:-}" ]]; then
     echo -e "${C_YELLOW}📌 如果客户端的 hysteria2 已移除 allowInsecure（如 v2rayN / Xray-core 新版本），${C_RESET}"
     echo -e "${C_YELLOW}   请改用以下 pinnedPeerCertSha256 节点：${C_RESET}"
     echo "  hy2://$(urlenc "${HY2_PWD}")@${host}:${PORT_HY2}?sni=${REALITY_SERVER}&pcs=${CRT_SHA256}#hysteria2-pinnedPeerCertSha256"
+    (( warp_on == 1 )) && \
     echo "  hy2://$(urlenc "${HY2_PWD}")@${host}:${PORT_HY2_W}?sni=${REALITY_SERVER}&pcs=${CRT_SHA256}#hysteria2-warp-pinnedPeerCertSha256"
   fi
   hr
@@ -1567,8 +1609,17 @@ banner(){
 }
 
 # ===== 业务流程 =====
+# 重启后统一验活：只看 systemctl restart 的退出码不够，服务可能起来后立刻崩
+wait_active(){
+  sleep 1
+  systemctl is-active --quiet "${SYSTEMD_SERVICE}" || {
+    err "服务未处于运行状态：journalctl -u ${SYSTEMD_SERVICE} -n 50"
+    return 1
+  }
+}
 restart_service(){
-  systemctl restart "${SYSTEMD_SERVICE}" || die "重启失败"
+  systemctl restart "${SYSTEMD_SERVICE}" || { err "重启失败：journalctl -u ${SYSTEMD_SERVICE} -n 50"; return 1; }
+  wait_active || return 1
   systemctl --no-pager status "${SYSTEMD_SERVICE}" | sed -n '1,6p' || true
 }
 
@@ -1590,10 +1641,8 @@ rotate_ports(){
   write_config || die "生成新配置失败，端口未更换（原配置保持不变）"
   close_firewall_ports "${old_rules[@]}"   # 回收旧端口规则（原来只增不减）
   open_firewall  || warn "防火墙放行失败，请手动放行新端口"
-  systemctl restart "${SYSTEMD_SERVICE}" || die "重启失败：journalctl -u ${SYSTEMD_SERVICE} -n 50"
-  sleep 1
-  systemctl is-active --quiet "${SYSTEMD_SERVICE}" \
-    || die "服务未处于运行状态：journalctl -u ${SYSTEMD_SERVICE} -n 50"
+  systemctl restart "${SYSTEMD_SERVICE}" || { err "重启失败：journalctl -u ${SYSTEMD_SERVICE} -n 50"; return 1; }
+  wait_active || return 1
 
   info "已更换端口并重启。"
   read -p "回车返回..." _ || true
@@ -1607,12 +1656,13 @@ uninstall_all(){
   systemctl stop    "${SYSTEMD_SERVICE}" >/dev/null 2>&1 || true
   systemctl disable "${SYSTEMD_SERVICE}" >/dev/null 2>&1 || true
   rm -f "/etc/systemd/system/${SYSTEMD_SERVICE}"
-  systemctl daemon-reload
+  systemctl daemon-reload 2>/dev/null || true
 
   # 本脚本部署时会启用的 WARP 客户端与其注册信息
+  # 顺序很关键：必须先 delete 注册（需要 warp-svc 在跑），再 stop/disable，否则注册信息残留
+  command -v warp-cli >/dev/null 2>&1 && warp-cli registration delete >/dev/null 2>&1 || true
   systemctl stop    warp-svc >/dev/null 2>&1 || true
   systemctl disable warp-svc >/dev/null 2>&1 || true
-  command -v warp-cli >/dev/null 2>&1 && warp-cli registration delete >/dev/null 2>&1 || true
 
   rm -f  /usr/local/bin/wgcf
   rm -f  /etc/sysctl.d/99-bbr.conf
@@ -1649,16 +1699,17 @@ menu(){
       write_config           || die "生成 config.json 失败，部署中止"
       write_systemd          || die "写入 systemd 服务失败，部署中止"
       open_firewall          || warn "防火墙放行失败，请手动放行端口"
-      systemctl restart "${SYSTEMD_SERVICE}" || die "服务启动失败：journalctl -u ${SYSTEMD_SERVICE} -n 50"
-      sleep 1
-      systemctl is-active --quiet "${SYSTEMD_SERVICE}" \
-        || die "服务未处于运行状态：journalctl -u ${SYSTEMD_SERVICE} -n 50"
+      systemctl restart "${SYSTEMD_SERVICE}" || {
+        err "服务启动失败：journalctl -u ${SYSTEMD_SERVICE} -n 50"
+        read -rp "回车返回..." _ || true; continue
+      }
+      wait_active || { read -rp "回车返回..." _ || true; continue; }
       echo; echo -e "${C_BOLD}${C_GREEN}★ 部署完成（20 节点）${C_RESET}"; echo
       print_links_grouped
-      exit 0
+      exit $?
       ;;
-    2) if ensure_installed_or_hint; then print_links_grouped 4; exit 0; fi ;;
-    6) if ensure_installed_or_hint; then print_links_grouped 6; exit 0; fi ;;
+    2) if ensure_installed_or_hint; then print_links_grouped 4; exit $?; fi ;;
+    6) if ensure_installed_or_hint; then print_links_grouped 6; exit $?; fi ;;
     3) if ensure_installed_or_hint; then restart_service; fi
        read -rp "回车返回..." _ || exit 0 ;;
     4) if ensure_installed_or_hint; then rotate_ports; fi ;;
@@ -1672,4 +1723,13 @@ menu(){
 }
 
 # ===== 入口 =====
+# 全局互斥：两个终端同时跑脚本会各生成一套端口/凭据，互相覆盖配置文件，服务状态与文件不一致
+SBP_LOCK_FILE="/var/lock/sing-box-pro.lock"
+if command -v flock >/dev/null 2>&1; then
+  if exec 9>"$SBP_LOCK_FILE"; then
+    flock -n 9 || { err "另一个实例正在运行（锁：${SBP_LOCK_FILE}），请等待其结束后重试"; exit 1; }
+  else
+    warn "无法创建锁文件 ${SBP_LOCK_FILE}，跳过并发保护"
+  fi
+fi
 menu
