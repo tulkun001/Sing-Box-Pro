@@ -20,7 +20,7 @@ SBP_RAW_BASE="https://raw.githubusercontent.com/${SBP_REPO_SLUG}/${SBP_BRANCH}"
 SBP_API_BASE="https://api.github.com/repos/${SBP_REPO_SLUG}"
 SBP_REL_BASE="${SBP_REPO_URL}/releases/download"
 # 各依赖在本仓库 Release 里的 tag 名（资产命名见 docs/MIRROR.md）
-SBP_TAG_SINGBOX="${SINGBOX_TAG:-v1.13.7}"
+SBP_TAG_SINGBOX="${SBP_TAG_SINGBOX:-${SINGBOX_TAG:-v1.13.7}}"   # 兼容旧名 SINGBOX_TAG
 SBP_TAG_JQ="${SBP_TAG_JQ:-jq-1.7.1}"
 SBP_TAG_WGCF="${SBP_TAG_WGCF:-wgcf}"
 SBP_TAG_WARP="${SBP_TAG_WARP:-warp}"
@@ -1678,7 +1678,7 @@ uninstall_all(){
 
 ensure_installed_or_hint(){
   if [[ ! -f "$CONF_JSON" ]]; then
-    warn "尚未安装，请先选择 1) 安装/部署（20 节点）"
+    warn "尚未安装，请先选择 1) 安装/部署"
     return 1
   fi
   return 0

@@ -1,17 +1,21 @@
-## 🚀 Sing-Box-Pro 一键搭建多协议节点（20 节点：直连 10 + WARP 10）
+## 🚀 Sing-Box-Pro 一键搭建多协议节点（直连 10 + WARP 10）
 
-📦开箱即用 20 个节点（直连 10 + WARP 10），含端口一键切换、BBR 加速、分享链接导出等。
+📦开箱即用 20 个节点（直连 10 + WARP 10）；WARP 不可用时自动降级为 10 个直连节点，恢复后自动回到 20 个。含端口一键切换、BBR 加速、分享链接导出等。
 
 - ✅ 已适配 Sing-box v1.13.x（固定 v1.13.7）
 - ✅ 支持 WARP 出站（官方 warp-cli，更高兼容性，非 wgcf）
+- ✅ WARP 自动降级 / 自动恢复：`warp-cli` 不可用时只部署 10 个直连节点并标记，WARP 恢复后下次部署自动回到 20 个
+- ✅ 二进制完整性校验：下载后对照本仓库 `SHA256SUMS` 校验，不一致直接中止，不装损坏或替换过的包
+- ✅ 配置原子写入 + `sing-box check` 预校验：坏配置不落盘，不会顶掉正在运行的服务
+- ✅ 并发锁：同一时间只允许一个实例运行，避免两个终端同时部署互相覆盖端口与凭据
 - ✅ 一键生成证书（自签），一键 systemd 托管
 - ✅ 更换端口后自动重写配置与放行
-- ✅ 分享链接分组打印（直连 10 / WARP 10），导入即用
+- ✅ 分享链接分组打印（直连 10 / WARP 10，关闭 WARP 时只打印直连 10），导入即用
 - ✅ WARP 节点，将服务器 IP “变身” 为 Cloudflare 的中性出口，Gemini/Netflix/Disney+/YouTube 等流媒体解锁
 - ✅ 新增 AnyTLS 协议（直连 + WARP 各一个），抗流量分析能力更强
 - ✅ 分享链接末尾另附 2 条带 `pinnedPeerCertSha256` 的 Hysteria2 节点（直连 + WARP），适配 Xray-core v26.2.6+ 移除 `allowInsecure` 后的证书校验
 
-✨ 默认部署内容（20 个节点）
+✨ 默认部署内容（WARP 可用时 20 个，不可用时 10 个）
 
 直连 10：
 
@@ -26,7 +30,7 @@
 - TUIC v5（ALPN h3，自签证书）
 - AnyTLS（自签证书）
 
-WARP 10：（同上 10 种，出站经 Cloudflare WARP）
+WARP 10：（同上 10 种，出站经 Cloudflare WARP）WARP 不可用时这一组不生成，也不会出现在分享链接里。
 
 WARP 出站更利于流媒体解锁与回程质量。
 
@@ -81,14 +85,14 @@ bash sing-box-pro.sh
 
 ```
 =============================================================
- 🚀 Sing-Box-Pro 管理脚本 v4.8.2-pro.1 🚀
+ 🚀 Sing-Box-Pro 管理脚本 v4.8.3-pro.1 🚀
  脚本更新地址: https://github.com/tulkun001/Sing-Box-Pro
 
 =============================================================
 系统加速状态：已启用 BBR
 Sing-Box 启动状态：运行中
 =============================================================
-  1) 安装/部署（20 节点）
+  1) 安装/部署（10 或 20 节点，按 WARP 可用性）
   2) 查看分享链接（IPv4）
   6) 查看分享链接（IPv6）
   3) 重启服务
@@ -101,15 +105,17 @@ Sing-Box 启动状态：运行中
 
 ## 🚦 使用步骤
 
-1. **首次运行脚本 → `1) 安装/部署（20 节点）`**
+1. **首次运行脚本 → `1) 安装/部署（10 或 20 节点）`**
    - 自动安装 sing-box / jq / curl 等依赖
-   - 自动生成凭据与证书、WARP 出站，写入 `config.json`
-   - 自动注册 systemd 并启动
+   - 下载 sing-box 后对照 `SHA256SUMS` 校验，不一致即中止
+   - 自动检测 WARP 可用性：不可用则只部署 10 个直连节点，并写入 `ENABLE_WARP=false`、`WARP_AUTO_DISABLED=1`；WARP 恢复后再次部署会自动回到 20 个
+   - 自动生成凭据与证书、WARP 出站，写入 `config.json`（先 `sing-box check` 通过才落盘）
+   - 自动注册 systemd 并启动，确认服务 `active` 才算完成
 2. **查看分享链接 → `2) 查看分享链接（IPv4）` / `6) 查看分享链接（IPv6）`**
-   - 直连 10 与 WARP 10 分组输出
+   - 直连 10 与 WARP 10 分组输出；关闭 WARP 时只输出直连 10
    - 可直接导入到 v2rayN / sing-box / Shadowrocket / Mihomo 等
 3. **更换端口 → `4) 一键更换所有端口`**
-   - 20 个节点全部重新分配端口
+   - 当前所有节点（10 或 20）重新分配端口，并避开已被占用的端口
    - 自动重写 `config.json` + 放行端口 + 重启服务
 4. **开启 BBR → `5) 一键开启 BBR`**
    - 自动检测并设置 `fq + bbr`，提高拥塞控制与队列质量
@@ -169,10 +175,39 @@ Sing-Box 启动状态：运行中
 
 | 依赖 | 版本 / tag | 来源 |
 |---|---|---|
-| sing-box | `v1.13.7` | 本仓库 Release tag `v1.13.7` |
+| sing-box | `v1.13.7` | 本仓库 Release tag `v1.13.7`（含 `SHA256SUMS`，安装时校验） |
 | jq（静态兜底） | `jq-1.7.1` | 本仓库 Release tag `jq-1.7.1` |
-| wgcf（历史兼容，默认不安装） | `wgcf` | 本仓库 Release tag `wgcf`（代码保留） |
+| wgcf（历史兼容） | `wgcf` | 本仓库 Release tag `wgcf`；v4.8.3 起已移除安装逻辑，仅卸载时清理残留 |
 | cloudflare-warp | `warp` | 本仓库 Release tag `warp`（.deb / .rpm） |
+
+## 🔒 资产完整性
+
+sing-box 二进制与 WARP 包都从本仓库 Release 下载。安装时会同时取同目录的 `SHA256SUMS`，逐个比对；拿不到清单会明确警告并跳过，比对不一致则中止部署（不会装上一个受损或被替换的包）。
+
+手动核验：
+
+```bash
+curl -fsSLO https://github.com/tulkun001/Sing-Box-Pro/releases/download/v1.13.7/SHA256SUMS
+curl -fsSLO https://github.com/tulkun001/Sing-Box-Pro/releases/download/v1.13.7/sing-box-1.13.7-linux-amd64.tar.gz
+sha256sum -c SHA256SUMS --ignore-missing
+```
+
+清单里的 4 个包与上游 `SagerNet/sing-box` v1.13.7 同名资产在 GitHub 记录的 digest 一致（详见该 Release 说明页的「资产完整性」表格），因此同时覆盖传输损坏、链路替换与仓库侧误替换。
+
+## ⚙️ 可选环境变量
+
+一般不用设，需要时在命令前加：
+
+| 变量 | 作用 |
+|---|---|
+| `SBP_SINGBOX_FORCE=1` | 强制重装 sing-box 二进制（默认已装则跳过） |
+| `SBP_TAG_SINGBOX=v1.13.7` | 指定 sing-box 版本；`latest` 会自动解析本仓库最新可用发布 |
+| `SBP_SKIP_DEPS=1` | 跳过依赖安装（依赖已就绪时加速） |
+| `SBP_FORCE_DEPS=1` | 强制重装依赖（jq / curl / tar 等） |
+| `SBP_PUBLIC_IP=1.2.3.4` | 指定分享链接里的 IPv4（多网卡 / NAT 场景） |
+| `SBP_PUBLIC_IP6=2001:db8::1` | 指定分享链接里的 IPv6 |
+| `SBP_REALITY_RECHECK=1` | 重新探测 Reality 的 SNI 候选（原有值不再可用时） |
+| `SBP_GH_TOKEN=ghp_xxx` | 私有仓库或 API 限流时用于下载鉴权 |
 
 ## 文件与目录（部署后）
 
@@ -183,7 +218,7 @@ Sing-Box 启动状态：运行中
 | `/opt/sing-box/config.json` | 主配置（自动生成） |
 | `/opt/sing-box/data/` | sing-box 数据目录 |
 | `/opt/sing-box/cert/{fullchain.pem,key.pem}` | 自签证书 |
-| `/opt/sing-box/ports.env` | 20 个端口持久化 |
+| `/opt/sing-box/ports.env` | 各节点端口持久化（10 或 20 个） |
 | `/opt/sing-box/env.conf` | 全局环境配置 |
 | `/opt/sing-box/creds.env` | 凭据（UUID / Reality Keypair / SS / AnyTLS 等） |
 | `/opt/sing-box/warp.env` | WARP 关键参数（历史兼容） |
@@ -210,6 +245,7 @@ jq -r '.inbounds[]|[.listen_port, (if .type|test("hysteria2|tuic") then "udp" el
 ss -lntup | grep -E 'sing-box|LISTEN'
 journalctl -u sing-box.service --no-pager -n 100
 warp-cli status
+grep -E 'ENABLE_WARP|WARP_AUTO_DISABLED' /opt/sing-box/env.conf
 ```
 
 WARP 报 `illegal base64 data` 时（旧 wgcf 值）：
@@ -222,7 +258,7 @@ bash sing-box-pro.sh    # 重新选择 1) 安装/部署
 
 ## 🧹 卸载
 
-在菜单选择 `8) 卸载`。若需彻底清理：
+在菜单选择 `8) 卸载`。它会停止服务、移除 systemd unit、注销 warp-cli 注册、删除 `/opt/sing-box`（含证书与凭据）以及脚本自身的依赖缓存目录。若需手工彻底清理：
 
 ```bash
 systemctl stop sing-box.service
