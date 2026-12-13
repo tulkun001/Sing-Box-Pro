@@ -1,8 +1,6 @@
 ## 🚀 Sing-Box-Pro 一键搭建多协议节点（20 节点：直连 10 + WARP 10）
 
-本仓库源自 Alvin9999
-
-开箱即用 20 个节点（直连 10 + WARP 10），含端口一键切换、BBR 加速、分享链接导出等。
+📦开箱即用 20 个节点（直连 10 + WARP 10），含端口一键切换、BBR 加速、分享链接导出等。
 
 - ✅ 已适配 Sing-box v1.13.x（固定 v1.13.7）
 - ✅ 支持 WARP 出站（官方 warp-cli，更高兼容性，非 wgcf）
@@ -32,11 +30,11 @@ WARP 10：（同上 10 种，出站经 Cloudflare WARP）
 
 WARP 出站更利于流媒体解锁与回程质量。
 
-注意：Shadowsocks 2022 和 Shadowsocks 协议可能容易被封，不推荐使用。
+⚠️注意：Shadowsocks 2022 和 Shadowsocks 协议可能容易被封，不推荐使用。
 
 关于 AnyTLS：这是 sing-box v1.12 起加入的新协议，使用标准 TLS 流量伪装，并通过 Padding 抵抗流量分析。客户端需要 sing-box 1.12+、Mihomo（Clash.Meta）较新版本、Hiddify 较新版本，老版本 v2rayN / Shadowrocket 可能不支持。
 
-## 支持系统
+## 📢支持系统
 
 - ✅ Debian 11+
 - ✅ Ubuntu 20.04+
@@ -45,7 +43,7 @@ WARP 出站更利于流媒体解锁与回程质量。
 - ✅ AlmaLinux 9+
 - ✅ Fedora 38+（dnf 分支）
 
-## 开始之前你需要有一台“海外服务器” (VPS)
+## 🏠开始之前你需要有一台“海外服务器” (VPS)
 
 VPS (Virtual Private Server)，直译过来就是“虚拟私人服务器”。你可以把它想象成你在国外租了一间小公寓，这间公寓有独立的网络线路，并且24小时不打烊。你的所有网络请求都会先通过这间公寓转发出去。
 
@@ -58,7 +56,6 @@ VPS (Virtual Private Server)，直译过来就是“虚拟私人服务器”。�
 
 操作系统 (OS)：强烈推荐选择 Ubuntu 22.04 LTS 或 Debian 11/12。它们稳定、易用，并且有大量的教程支持。
 
-VPS 购买教程和 SSH 连接服务器安装脚本请自行搜索教程，这里不再赘述。
 
 ## 📥 一键安装
 
@@ -112,7 +109,7 @@ Sing-Box 启动状态：运行中
    - 直连 10 与 WARP 10 分组输出
    - 可直接导入到 v2rayN / sing-box / Shadowrocket / Mihomo 等
 3. **更换端口 → `4) 一键更换所有端口`**
-   - 20 个端口全部生成不冲突的新端口
+   - 20 个节点全部重新分配端口
    - 自动重写 `config.json` + 放行端口 + 重启服务
 4. **开启 BBR → `5) 一键开启 BBR`**
    - 自动检测并设置 `fq + bbr`，提高拥塞控制与队列质量
@@ -121,7 +118,7 @@ Sing-Box 启动状态：运行中
    - 停止服务、移除 systemd unit、删除 `/opt/sing-box`
    - 二进制与依赖缓存保留，彻底清理见文末「🧹 卸载」
 
-## 配置你的“乘客” (客户端设置) 📱💻
+## 📱💻配置你的“乘客” (客户端设置) 
 
 现在服务器已经搭建好了，我们需要在你的设备上安装客户端，并用刚刚获取的配置信息连接到服务器。
 
@@ -174,7 +171,7 @@ Sing-Box 启动状态：运行中
 |---|---|---|
 | sing-box | `v1.13.7` | 本仓库 Release tag `v1.13.7` |
 | jq（静态兜底） | `jq-1.7.1` | 本仓库 Release tag `jq-1.7.1` |
-| wgcf（历史兼容） | `wgcf` | 本仓库 Release tag `wgcf` |
+| wgcf（历史兼容，默认不安装） | `wgcf` | 本仓库 Release tag `wgcf`（代码保留） |
 | cloudflare-warp | `warp` | 本仓库 Release tag `warp`（.deb / .rpm） |
 
 ## 文件与目录（部署后）
@@ -221,6 +218,23 @@ WARP 报 `illegal base64 data` 时（旧 wgcf 值）：
 rm -f /opt/sing-box/warp.env /opt/sing-box/wgcf/wgcf-profile.conf
 bash sing-box-pro.sh    # 重新选择 1) 安装/部署
 ```
+
+## 🐞 已知问题（v4.8.0-pro.1）
+
+主流程可用。以下为代码审查确认的缺陷，按影响排序；修复前可按「规避」一列自行处理。
+
+| # | 现象 | 原因 | 规避方式 |
+|---|---|---|---|
+| 1 | 极小概率两个节点分配到同一端口，sing-box 起不来 | `gen_port()` 在命令替换的子 shell 中修改 `PORTS`，去重表不生效（`sing-box-pro.sh:539-545`） | 起不来时执行 `4) 一键更换所有端口` 重掷，或手改 `/opt/sing-box/ports.env` |
+| 2 | 部署中途失败仍打印“部署完成”和 20 条链接 | 菜单 1) 用 `set +e` + `\|\| true` 串联，没有失败中止（`sing-box-pro.sh:1454-1464`） | 用 `sing-box check -c /opt/sing-box/config.json` 与 `journalctl -u sing-box -n 50` 复核 |
+| 3 | 同机其他用户能读到 UUID / 密码 / Reality 私钥 | `creds.env`、`config.json` 未设权限，默认 644（`sing-box-pro.sh:629`、`1225`） | `chmod 700 /opt/sing-box && chmod 600 /opt/sing-box/*.env /opt/sing-box/config.json` |
+| 4 | CentOS 7 等老系统证书生成失败 | `openssl req -addext` 需 1.1.1+，1.0.2 会静默失败（`sing-box-pro.sh:696-698`） | 升级 openssl，或手工生成 `fullchain.pem` / `key.pem` 放入 `/opt/sing-box/cert/` |
+| 5 | Alpine / Arch / openSUSE 部署时 WARP 报“未识别的包管理器” | warp-cli 只提供 deb / rpm，而 `ENABLE_WARP` 默认 true（`sing-box-pro.sh:796-798`） | 部署前 `export ENABLE_WARP=false`，只部署 10 个直连节点 |
+| 6 | 特殊架构（riscv64 / ppc64le / loongarch64）装上后 `Exec format error` | `arch_map()` 对未知架构回落 `amd64`（`sing-box-pro.sh:454`） | 不要在这些架构上使用，或自行替换为对应架构的二进制 |
+| 7 | NAT 型 VPS 生成的链接指向内网 IP | `get_ip4()` 取默认路由源地址，内网出口时拿到 10.x / 192.168.x（`sing-box-pro.sh:505-514`） | `export SBP_PUBLIC_IP=你的公网IP` 后再执行 `2) 查看分享链接` |
+| 8 | 换端口后旧端口仍对外放行 | `open_firewall()` 只新增不回收（`sing-box-pro.sh:1252-1272`） | 手动回收：`iptables -D INPUT -p tcp --dport 旧端口 -j ACCEPT`（ufw 用 `ufw delete allow 旧端口/tcp`） |
+
+以上问题不影响默认路径下的正常部署；其中 1、2、3、6 计划在下一版修复。
 
 ## 🧹 卸载
 
