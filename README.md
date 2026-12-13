@@ -219,38 +219,6 @@ rm -f /opt/sing-box/warp.env /opt/sing-box/wgcf/wgcf-profile.conf
 bash sing-box-pro.sh    # 重新选择 1) 安装/部署
 ```
 
-## ✅ 修复记录
-
-### v4.8.2（v4.8.1 代码审查 26 项）
-
-| 类别 | 修复内容 |
-|---|---|
-| 非交互稳定性 | `stty erase ^H` 加 `[[ -t 0 ]]` 保护（管道 / cron 下不再直接退出）；`menu()` 改 `while` 循环，stdin EOF 时干净退出（原来落到 `*) menu` 递归，EOF 下无限递归直到栈溢出） |
-| 配置安全 | `write_config()` 改为「写 `config.json.tmp.$$` → `sing-box check` → `mv`」，校验失败保留原配置并中止；`mk_cert()` 失败降级为 `CRT_SHA256` 置空，pinned 段整体跳过（不再触发 `unbound variable` 崩在一半） |
-| 数据完整性 | `load_creds` / `load_ports` 返回值必须成功才继续；`jq` / `wgcf` 下载做「非空 + ELF 魔数 + 可执行冒烟」校验；二进制模式改装到 `$BIN_PATH`（原来装 `$SBP_BIN_DIR`，与 `ExecStart` 两套路径） |
-| 端口分配 | 生成端口前采集 `ss -lntu` 已监听端口（含 22 / 80 / 443 / WARP 40000）并跳过；`save_all_ports()` 对旧 `ports.env` 里的重复值去重重掷 |
-| 权限与凭据 | 所有 env 写入统一 `umask 077`；GitHub Token 改由 `curl --config` 注入，不再出现在 `ps` / `/proc/<pid>/cmdline` |
-| 客户端兼容 | `b64enc` 修正 BusyBox 分支带换行导致 vmess 链接截断；REALITY 偷域名先做 TLS1.3 + `h2` 探测（`reality_domain_ok`），不可用则换下一个，全部失败回退 `REALITY_SERVER` |
-| 失败可见性 | 防火墙放行失败计数后返回非零；`rotate_ports` 重启后校验 `is-active`；WARP 初始化失败自动 `ENABLE_WARP=false` 并 `save_env`（不再写出永远连不上的 warp 出站） |
-| 清理 | `mktemp -d` 统一登记到 `TMP_DIRS` + `trap ... EXIT INT TERM`；`uninstall_all` 补清 `warp-svc` / `warp-cli` 注册 / `wgcf` / `/var/lib/sing-box-plus` / BBR 配置 |
-| 死代码 | 删除 `deploy_native`、`install_deps`、`ensure_tls_cert`、`_warp_reg_ok`；systemd `ExecStart` 路径加引号 |
-
-### v4.8.1（v4.8.0 的已知问题）
-
-v4.8.0-pro.1 列出的 8 个缺陷已在 v4.8.1-pro.1 全部修复，不再需要手工规避。
-
-| # | 原缺陷 | 修复方式 |
-|---|---|---|
-| 1 | 极小概率两个节点同端口，sing-box 起不来 | `gen_port()` 改为写入 `GEN_PORT` 并就地追加 `PORTS`，去重表在父 shell 生效；20 个端口合并为一个循环统一分配 |
-| 2 | 部署中途失败仍打印“部署完成”和 20 条链接 | 菜单 1) 去掉 `set +e` 与 `\|\| true`，关键步骤失败即中止；新增 `sing-box check` 与 `systemctl is-active` 校验，全部通过才打印链接 |
-| 3 | 同机其他用户能读到 UUID / 密码 / Reality 私钥 | 新增 `harden_perm()`：`/opt/sing-box` 与 `cert/` 置 700，`*.env` / `config.json` / 证书置 600；`save_creds()` 与 `write_config()` 结束时自动调用 |
-| 4 | CentOS 7 等老系统证书生成失败 | 改用临时 `openssl.cnf`（`-config`）传 SAN，不再依赖 1.1.1+ 的 `addext`；失败时明确报错并给出手工放置路径 |
-| 5 | Alpine / Arch / openSUSE 上 WARP 报“未识别的包管理器” | 新增 `precheck_warp_support()`：部署前检测 apt / yum / dnf，缺失则自动关闭 WARP 并提示只部署 10 个直连节点 |
-| 6 | 特殊架构装上后 `Exec format error` | `arch_map()` 遇到未知架构直接报错退出，不再回落 `amd64`；wgcf 取架构处同步改为报错 |
-| 7 | NAT 型 VPS 生成的链接指向内网 IP | `get_ip4()` 检出 10 / 172.16-31 / 192.168 / 169.254 / 127 段时向 stderr 告警并提示 `SBP_PUBLIC_IP`，返回值不被污染 |
-| 8 | 换端口后旧端口仍对外放行 | 抽出 `fw_rules()` 统一规则表，新增 `close_firewall_ports()`；`rotate_ports()` 先记录旧端口，写新配置后回收旧规则（ufw / firewalld / iptables 三条路径） |
-
-升级方式：重新执行一键安装即可覆盖脚本文件；已有的 `creds.env`、`ports.env` 会沿用，节点不会重置。
 
 ## 🧹 卸载
 
