@@ -1381,7 +1381,9 @@ write_config(){
           final:"direct"
         }
       else
-        { final:"direct" }
+        # 单靠 final:"direct" 不够：sing-box 1.12+ 要求 route.default_domain_resolver 或每个出站带
+        # domain_resolver，缺了在 1.13 直接 FATAL（ENABLE_DEPRECATED_MISSING_DOMAIN_RESOLVER 才能绕过）。
+        { default_domain_resolver:"dns-remote", final:"direct" }
       end
     )
   }' > "$tmpjson" || { rm -f "$tmpjson"; err "生成 config.json 失败（jq 报错见上）"; return 1; }
@@ -1597,7 +1599,7 @@ banner(){
   echo -e "系统加速状态：$(bbr_state)"
   echo -e "Sing-Box 启动状态：$(sb_service_state)"
   hr
-  echo -e "  ${C_BLUE}1)${C_RESET} 安装/部署（20 节点）"
+  echo -e "  ${C_BLUE}1)${C_RESET} 安装/部署（10 或 20 节点，按 WARP 可用性）"
   echo -e "  ${C_GREEN}2)${C_RESET} 查看分享链接（IPv4）"
   echo -e "  ${C_GREEN}6)${C_RESET} 查看分享链接（IPv6）"
   echo -e "  ${C_GREEN}3)${C_RESET} 重启服务"
@@ -1704,7 +1706,8 @@ menu(){
         read -rp "回车返回..." _ || true; continue
       }
       wait_active || { read -rp "回车返回..." _ || true; continue; }
-      echo; echo -e "${C_BOLD}${C_GREEN}★ 部署完成（20 节点）${C_RESET}"; echo
+      _nodes="$(jq '.inbounds|length' "$CONF_JSON" 2>/dev/null || echo '')"
+      echo; echo -e "${C_BOLD}${C_GREEN}★ 部署完成（${_nodes:-?} 节点）${C_RESET}"; echo
       print_links_grouped
       exit $?
       ;;
