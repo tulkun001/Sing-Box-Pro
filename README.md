@@ -81,7 +81,7 @@ bash sing-box-pro.sh
 
 ```
 =============================================================
- 🚀 Sing-Box-Pro 管理脚本 v4.8.0-pro.1 🚀
+ 🚀 Sing-Box-Pro 管理脚本 v4.8.1-pro.1 🚀
  脚本更新地址: https://github.com/tulkun001/Sing-Box-Pro
 
 =============================================================
@@ -219,22 +219,22 @@ rm -f /opt/sing-box/warp.env /opt/sing-box/wgcf/wgcf-profile.conf
 bash sing-box-pro.sh    # 重新选择 1) 安装/部署
 ```
 
-## 🐞 已知问题（v4.8.0-pro.1）
+## ✅ v4.8.1 修复记录（v4.8.0 的已知问题）
 
-主流程可用。以下为代码审查确认的缺陷，按影响排序；修复前可按「规避」一列自行处理。
+v4.8.0-pro.1 列出的 8 个缺陷已在 v4.8.1-pro.1 全部修复，不再需要手工规避。
 
-| # | 现象 | 原因 | 规避方式 |
-|---|---|---|---|
-| 1 | 极小概率两个节点分配到同一端口，sing-box 起不来 | `gen_port()` 在命令替换的子 shell 中修改 `PORTS`，去重表不生效（`sing-box-pro.sh:539-545`） | 起不来时执行 `4) 一键更换所有端口` 重掷，或手改 `/opt/sing-box/ports.env` |
-| 2 | 部署中途失败仍打印“部署完成”和 20 条链接 | 菜单 1) 用 `set +e` + `\|\| true` 串联，没有失败中止（`sing-box-pro.sh:1454-1464`） | 用 `sing-box check -c /opt/sing-box/config.json` 与 `journalctl -u sing-box -n 50` 复核 |
-| 3 | 同机其他用户能读到 UUID / 密码 / Reality 私钥 | `creds.env`、`config.json` 未设权限，默认 644（`sing-box-pro.sh:629`、`1225`） | `chmod 700 /opt/sing-box && chmod 600 /opt/sing-box/*.env /opt/sing-box/config.json` |
-| 4 | CentOS 7 等老系统证书生成失败 | `openssl req -addext` 需 1.1.1+，1.0.2 会静默失败（`sing-box-pro.sh:696-698`） | 升级 openssl，或手工生成 `fullchain.pem` / `key.pem` 放入 `/opt/sing-box/cert/` |
-| 5 | Alpine / Arch / openSUSE 部署时 WARP 报“未识别的包管理器” | warp-cli 只提供 deb / rpm，而 `ENABLE_WARP` 默认 true（`sing-box-pro.sh:796-798`） | 部署前 `export ENABLE_WARP=false`，只部署 10 个直连节点 |
-| 6 | 特殊架构（riscv64 / ppc64le / loongarch64）装上后 `Exec format error` | `arch_map()` 对未知架构回落 `amd64`（`sing-box-pro.sh:454`） | 不要在这些架构上使用，或自行替换为对应架构的二进制 |
-| 7 | NAT 型 VPS 生成的链接指向内网 IP | `get_ip4()` 取默认路由源地址，内网出口时拿到 10.x / 192.168.x（`sing-box-pro.sh:505-514`） | `export SBP_PUBLIC_IP=你的公网IP` 后再执行 `2) 查看分享链接` |
-| 8 | 换端口后旧端口仍对外放行 | `open_firewall()` 只新增不回收（`sing-box-pro.sh:1252-1272`） | 手动回收：`iptables -D INPUT -p tcp --dport 旧端口 -j ACCEPT`（ufw 用 `ufw delete allow 旧端口/tcp`） |
+| # | 原缺陷 | 修复方式 |
+|---|---|---|
+| 1 | 极小概率两个节点同端口，sing-box 起不来 | `gen_port()` 改为写入 `GEN_PORT` 并就地追加 `PORTS`，去重表在父 shell 生效；20 个端口合并为一个循环统一分配 |
+| 2 | 部署中途失败仍打印“部署完成”和 20 条链接 | 菜单 1) 去掉 `set +e` 与 `\|\| true`，关键步骤失败即中止；新增 `sing-box check` 与 `systemctl is-active` 校验，全部通过才打印链接 |
+| 3 | 同机其他用户能读到 UUID / 密码 / Reality 私钥 | 新增 `harden_perm()`：`/opt/sing-box` 与 `cert/` 置 700，`*.env` / `config.json` / 证书置 600；`save_creds()` 与 `write_config()` 结束时自动调用 |
+| 4 | CentOS 7 等老系统证书生成失败 | 改用临时 `openssl.cnf`（`-config`）传 SAN，不再依赖 1.1.1+ 的 `addext`；失败时明确报错并给出手工放置路径 |
+| 5 | Alpine / Arch / openSUSE 上 WARP 报“未识别的包管理器” | 新增 `precheck_warp_support()`：部署前检测 apt / yum / dnf，缺失则自动关闭 WARP 并提示只部署 10 个直连节点 |
+| 6 | 特殊架构装上后 `Exec format error` | `arch_map()` 遇到未知架构直接报错退出，不再回落 `amd64`；wgcf 取架构处同步改为报错 |
+| 7 | NAT 型 VPS 生成的链接指向内网 IP | `get_ip4()` 检出 10 / 172.16-31 / 192.168 / 169.254 / 127 段时向 stderr 告警并提示 `SBP_PUBLIC_IP`，返回值不被污染 |
+| 8 | 换端口后旧端口仍对外放行 | 抽出 `fw_rules()` 统一规则表，新增 `close_firewall_ports()`；`rotate_ports()` 先记录旧端口，写新配置后回收旧规则（ufw / firewalld / iptables 三条路径） |
 
-以上问题不影响默认路径下的正常部署；其中 1、2、3、6 计划在下一版修复。
+升级方式：重新执行一键安装即可覆盖脚本文件；已有的 `creds.env`、`ports.env` 会沿用，节点不会重置。
 
 ## 🧹 卸载
 

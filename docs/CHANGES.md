@@ -209,3 +209,18 @@ README 与 MIRROR 的可见性口径同步改回 Private，一键安装命令改
 
 README 的「🔑 访问令牌（仓库为 Private，必读）」整节替换为一键安装后的单段引注：
 "本仓库为 Public，安装与下载都不需要任何令牌；令牌通道只在改回 Private 时生效"。
+
+## 13. v4.8.1-pro.1：修复 8 个已知缺陷
+
+对应 README「✅ v4.8.1 修复记录」。全部为缺陷修复，不改变节点数量、端口分配策略与配置结构。
+
+1. **端口去重失效**：`gen_port()` 不再通过命令替换取返回值。命令替换在子 shell 中执行，`PORTS+=` 会随子 shell 销毁而丢失，去重表形同虚设。现改为写入全局 `GEN_PORT`、在父 shell 追加 `PORTS`；`save_all_ports()` 用单层循环对 20 个变量逐个补值。
+2. **部署失败静默成功**：菜单 `1)` 原为 `set +e` + 逐步 `|| true`，前面失败仍会打印 20 条链接。现改为逐级校验：`install_singbox` / `write_config` / `write_systemd` 失败即 `die`；追加 `sing-box check -c` 与 `systemctl is-active`，全部通过才打印「部署完成」。
+3. **敏感文件权限**：新增 `harden_perm()`（`/opt/sing-box` 与 `cert/` 置 700，`*.env` / `config.json` / `*.pem` 置 600），`ensure_dirs()` 同时收紧目录；`save_creds()`、`write_config()` 末尾自动调用。
+4. **证书生成兼容**：`mk_cert()` 用临时 `openssl.cnf` + `-config` 表达 SAN，兼容 openssl 1.0.2（CentOS 7）；生成失败或指纹为空时 `err` 报错并返回非零，不再静默产出空 `CRT_SHA256`。
+5. **WARP 可安装性预检**：新增 `precheck_warp_support()`，无 apt / yum / dnf 时自动 `ENABLE_WARP=false` 并 `save_env`，避免写出依赖 WARP 的出站却装不上客户端；菜单 1) 在 `ensure_warpcli_proxy` 之前调用。
+6. **架构回落**：`arch_map()` 未命中时 `err` + `return 1`，不再静默回落 `amd64`；`install_wgcf_disabled()` 的 `case` 兜底同步改为报错。
+7. **NAT 地址误判**：`get_ip4()` 对 10 / 172.16-31 / 192.168 / 169.254 / 127 段向 stderr 告警并提示设置 `SBP_PUBLIC_IP`；告警走 stderr，不污染命令替换的返回值。
+8. **防火墙只增不减**：抽出 `fw_rules()` 统一生成 24 条 `port/proto`；新增 `close_firewall_ports()`，`rotate_ports()` 在清空端口前用 `mapfile` 记录旧规则，写入新配置后回收（ufw `delete allow` / firewalld `--remove-port` / iptables `-D`）。
+
+验证：`bash -n` 语法检查通过；离线用例 23 项全绿（`gen_port` 100 轮 ×20 端口无重复、`arch_map` 未知架构非零退出且不回落、`get_ip4` 内网告警走 stderr、`fw_rules` 24 条、菜单 1) 无 `set +e`、`harden_perm` 调用点齐全、`mk_cert` 生成含 SAN 的自签证书等）。未在真实 VPS 上执行部署。

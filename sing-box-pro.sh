@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ============================================================
 #  Sing-Box-Pro 管理脚本（20 节点：直连 10 + WARP 10）
-#  Version: v4.8.0-pro.1
+#  Version: v4.8.1-pro.1
 #  Upstream: Sing-Box-Plus v4.8.0 行为等价重构，全部资源地址指向自有仓库
 #  Repo: https://github.com/tulkun001/Sing-Box-Pro
 # ============================================================
@@ -418,7 +418,7 @@ ENABLE_ANYTLS=${ENABLE_ANYTLS:-true}
 
 # 常量
 SCRIPT_NAME="Sing-Box-Pro 管理脚本"
-SCRIPT_VERSION="v4.8.0-pro.1"
+SCRIPT_VERSION="v4.8.1-pro.1"
 REALITY_SERVER=${REALITY_SERVER:-www.microsoft.com}
 REALITY_SERVER_PORT=${REALITY_SERVER_PORT:-443}
 # REALITY 偷域名池：每个 reality inbound 安装时各自随机抽一个，抽中后写入 creds.env 持久化，
@@ -451,7 +451,7 @@ arch_map() {
     armv7l|armv7) echo "armv7" ;;
     armv6l)       echo "armv7" ;;   # 上游无 armv6，回退 armv7
     i386|i686)    echo "386"  ;;
-    *)            echo "amd64" ;;
+    *)            err "不支持的 CPU 架构：$(uname -m)（无对应发行资产，请自行编译或换机）"; return 1 ;;
   esac
 }
 
@@ -510,6 +510,15 @@ get_ip4(){ # 取本机出口 IPv4：本机路由推导，不访问任何外部�
   if [[ -z "$ip" ]]; then
     ip=$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9]+(\.[0-9]+){3}$' | grep -vE '^127\.' | head -n1)
   fi
+  # NAT / 容器型 VPS：路由源地址是内网段，外部无法直连，链接会失效
+  case "$ip" in
+    10.*|192.168.*|169.254.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*|127.*)
+      if [[ -z "${_SBP_IP4_WARNED:-}" ]]; then
+        err "推导出的地址 ${ip} 是内网地址（NAT / 容器型 VPS），生成的分享链接外部不可达"
+        err "请先执行 export SBP_PUBLIC_IP=你的公网IP，再重新生成链接"
+        _SBP_IP4_WARNED=1
+      fi ;;
+  esac
   echo "${ip:-127.0.0.1}"
 }
 
@@ -532,18 +541,29 @@ fmt_host_for_uri(){
 
 is_uuid(){ [[ "$1" =~ ^[0-9a-fA-F-]{36}$ ]]; }
 
-ensure_dirs(){ mkdir -p "$SB_DIR" "$DATA_DIR" "$CERT_DIR" "$WGCF_DIR"; }
+ensure_dirs(){
+  mkdir -p "$SB_DIR" "$DATA_DIR" "$CERT_DIR" "$WGCF_DIR"
+  # creds.env 内含 UUID / 各类密码 / REALITY 私钥：目录与证书不允许其他用户进入或读取
+  chmod 700 "$SB_DIR" 2>/dev/null || true
+  chmod 700 "$CERT_DIR" 2>/dev/null || true
+}
 
 # ===== 端口（20 个互不重复） =====
 PORTS=()
+GEN_PORT=""
+# 结果写入 GEN_PORT 并直接改父 shell 的 PORTS。
+# 不能用命令替换（$(...) 会在子 shell 里执行）：PORTS 的追加会丢失，去重表形同虚设。
 gen_port() {
+  local p
   while :; do
     p=$(( ( RANDOM % 55536 ) + 10000 ))
     [[ $p -le 65535 ]] || continue
-    [[ " ${PORTS[*]-} " != *" $p "* ]] && { PORTS+=("$p"); echo "$p"; return; }
+    [[ " ${PORTS[*]-} " != *" $p "* ]] && break
   done
+  PORTS+=("$p")
+  GEN_PORT="$p"
 }
-rand_ports_reset(){ PORTS=(); }
+rand_ports_reset(){ PORTS=(); GEN_PORT=""; }
 
 PORT_VLESSR=""; PORT_VLESS_GRPCR=""; PORT_TROJANR=""; PORT_HY2=""; PORT_VMESS_WS=""
 PORT_HY2_OBFS=""; PORT_SS2022=""; PORT_SS=""; PORT_TUIC=""; PORT_ANYTLS=""
@@ -581,30 +601,26 @@ save_all_ports(){
            PORT_VLESSR_W PORT_VLESS_GRPCR_W PORT_TROJANR_W PORT_HY2_W PORT_VMESS_WS_W PORT_HY2_OBFS_W PORT_SS2022_W PORT_SS_W PORT_TUIC_W PORT_ANYTLS_W; do
     [[ -n "${!v:-}" ]] && PORTS+=("${!v}")
   done
-  [[ -z "${PORT_VLESSR:-}" ]] && PORT_VLESSR=$(gen_port)
-  [[ -z "${PORT_VLESS_GRPCR:-}" ]] && PORT_VLESS_GRPCR=$(gen_port)
-  [[ -z "${PORT_TROJANR:-}" ]] && PORT_TROJANR=$(gen_port)
-  [[ -z "${PORT_HY2:-}" ]] && PORT_HY2=$(gen_port)
-  [[ -z "${PORT_VMESS_WS:-}" ]] && PORT_VMESS_WS=$(gen_port)
-  [[ -z "${PORT_HY2_OBFS:-}" ]] && PORT_HY2_OBFS=$(gen_port)
-  [[ -z "${PORT_SS2022:-}" ]] && PORT_SS2022=$(gen_port)
-  [[ -z "${PORT_SS:-}" ]] && PORT_SS=$(gen_port)
-  [[ -z "${PORT_TUIC:-}" ]] && PORT_TUIC=$(gen_port)
-  [[ -z "${PORT_ANYTLS:-}" ]] && PORT_ANYTLS=$(gen_port)
-  [[ -z "${PORT_VLESSR_W:-}" ]] && PORT_VLESSR_W=$(gen_port)
-  [[ -z "${PORT_VLESS_GRPCR_W:-}" ]] && PORT_VLESS_GRPCR_W=$(gen_port)
-  [[ -z "${PORT_TROJANR_W:-}" ]] && PORT_TROJANR_W=$(gen_port)
-  [[ -z "${PORT_HY2_W:-}" ]] && PORT_HY2_W=$(gen_port)
-  [[ -z "${PORT_VMESS_WS_W:-}" ]] && PORT_VMESS_WS_W=$(gen_port)
-  [[ -z "${PORT_HY2_OBFS_W:-}" ]] && PORT_HY2_OBFS_W=$(gen_port) || true
-  [[ -z "${PORT_SS2022_W:-}" ]] && PORT_SS2022_W=$(gen_port)
-  [[ -z "${PORT_SS_W:-}" ]] && PORT_SS_W=$(gen_port)
-  [[ -z "${PORT_TUIC_W:-}" ]] && PORT_TUIC_W=$(gen_port)
-  [[ -z "${PORT_ANYTLS_W:-}" ]] && PORT_ANYTLS_W=$(gen_port)
+  for v in PORT_VLESSR PORT_VLESS_GRPCR PORT_TROJANR PORT_HY2 PORT_VMESS_WS PORT_HY2_OBFS PORT_SS2022 PORT_SS PORT_TUIC PORT_ANYTLS \
+           PORT_VLESSR_W PORT_VLESS_GRPCR_W PORT_TROJANR_W PORT_HY2_W PORT_VMESS_WS_W PORT_HY2_OBFS_W PORT_SS2022_W PORT_SS_W PORT_TUIC_W PORT_ANYTLS_W; do
+    if [[ -n "${!v:-}" ]]; then continue; fi
+    gen_port
+    printf -v "$v" '%s' "$GEN_PORT"
+  done
   save_ports
 }
 
 # ===== env / creds / warp =====
+harden_perm(){ # 收紧敏感文件权限（同机其他用户不可读）
+  local f
+  chmod 700 "$SB_DIR" 2>/dev/null || true
+  chmod 700 "$CERT_DIR" 2>/dev/null || true
+  for f in "$SB_DIR"/*.env "$SB_DIR"/*.conf "$CONF_JSON" "$CERT_DIR"/*.pem; do
+    [[ -e "$f" ]] || continue
+    chmod 600 "$f" 2>/dev/null || true
+  done
+}
+
 save_env(){ cat > "$SB_DIR/env.conf" <<EOF
 BIN_PATH=$BIN_PATH
 ENABLE_VLESS_REALITY=$ENABLE_VLESS_REALITY
@@ -646,6 +662,7 @@ RS_VRW=$RS_VRW
 RS_GRW=$RS_GRW
 RS_TRW=$RS_TRW
 EOF
+  harden_perm
 }
 load_creds(){ safe_source_env "$SB_DIR/creds.env" || return 1; }
 
@@ -691,14 +708,41 @@ gen_uuid(){
 gen_reality(){ "$BIN_PATH" generate reality-keypair; }
 
 mk_cert(){
-  local crt="$CERT_DIR/fullchain.pem" key="$CERT_DIR/key.pem"
+  local crt="$CERT_DIR/fullchain.pem" key="$CERT_DIR/key.pem" cnf rc=0
   if [[ ! -s "$crt" || ! -s "$key" ]]; then
-    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -days 3650 -nodes \
-      -keyout "$key" -out "$crt" -subj "/CN=$REALITY_SERVER" \
-      -addext "subjectAltName=DNS:$REALITY_SERVER" >/dev/null 2>&1
+    ensure_dirs
+    cnf=$(mktemp) || return 1
+    cat > "$cnf" <<EOF
+[req]
+distinguished_name = dn
+prompt             = no
+x509_extensions    = v3_req
+[dn]
+CN = $REALITY_SERVER
+[v3_req]
+subjectAltName = DNS:$REALITY_SERVER
+basicConstraints = CA:FALSE
+keyUsage = digitalSignature, keyEncipherment
+extendedKeyUsage = serverAuth
+EOF
+    # 用 -config 传 SAN，而不用 openssl req 的 addext 选项：1.1.1 之前（如 CentOS 7 的 1.0.2）
+    # 没有该选项，旧版会静默失败且不提示。
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
+      -days 3650 -nodes -keyout "$key" -out "$crt" -config "$cnf" >/dev/null 2>&1 || rc=$?
+    rm -f "$cnf"
+    if (( rc != 0 )) || [[ ! -s "$crt" || ! -s "$key" ]]; then
+      err "证书生成失败（openssl $(openssl version 2>/dev/null | awk '{print $2}')）"
+      err "请升级 openssl（>= 1.1.1），或手工生成自签证书放到 $crt 与 $key"
+      return 1
+    fi
+    chmod 600 "$crt" "$key" 2>/dev/null || true
   fi
-CRT_SHA256=$(openssl x509 -in "$crt" -fingerprint -sha256 -noout \
-  | sed 's/.*Fingerprint=//;s/://g' | tr 'A-F' 'a-f')
+  CRT_SHA256=$(openssl x509 -in "$crt" -fingerprint -sha256 -noout \
+    | sed 's/.*Fingerprint=//;s/://g' | tr 'A-F' 'a-f')
+  if [[ -z "${CRT_SHA256:-}" ]]; then
+    err "读取证书 SHA256 指纹失败：$crt"
+    return 1
+  fi
 }
 
 ensure_creds(){
@@ -733,7 +777,8 @@ install_wgcf_disabled(){
   [[ -x "$WGCF_BIN" ]] && return 0
   local GOA url tmp
   case "$(arch_map)" in
-    amd64) GOA=amd64;; arm64) GOA=arm64;; armv7) GOA=armv7;; 386) GOA=386;; *) GOA=amd64;;
+    amd64) GOA=amd64;; arm64) GOA=arm64;; armv7) GOA=armv7;; 386) GOA=386;;
+    *) err "wgcf 无当前架构（$(uname -m)）对应资产"; return 1;;
   esac
   url=$(sbp_api_get "/releases/tags/${SBP_TAG_WGCF}" \
         | jq -r ".assets[]? | select(.name|test(\"linux_${GOA}$\")) | .browser_download_url" 2>/dev/null | head -n1)
@@ -760,6 +805,20 @@ pad_b64(){
   printf '%s' "$s"
 }
 
+
+# 部署前预检：cloudflare-warp 只提供 deb / rpm，其他发行版直接降级为"仅直连节点"，
+# 避免把 warp outbound 写进 config 却在系统上根本装不上客户端。
+precheck_warp_support(){
+  [[ "${ENABLE_WARP:-true}" == "true" ]] || return 0
+  if command -v apt-get >/dev/null 2>&1 || command -v dnf >/dev/null 2>&1 || command -v yum >/dev/null 2>&1; then
+    return 0
+  fi
+  err "当前系统没有 apt / yum / dnf，cloudflare-warp 无可用安装包"
+  err "自动关闭 WARP 节点，只部署 10 个直连节点（需要 WARP 请改用 Debian / Ubuntu / RHEL 系）"
+  ENABLE_WARP=false
+  save_env
+  return 1
+}
 
 # ===== WARP（官方 warp-cli，proxy 模式）一键安装/修复 =====
 # 说明：
@@ -1224,19 +1283,25 @@ write_config(){
     )
   }' > "$CONF_JSON"
   save_env
+  harden_perm
 }
 
 # ===== 防火墙 =====
+fw_rules(){ # 输出当前配置的 "port/proto" 列表（open / close 共用同一份）
+  printf '%s\n' \
+    "${PORT_VLESSR}/tcp" "${PORT_VLESS_GRPCR}/tcp" "${PORT_TROJANR}/tcp" "${PORT_VMESS_WS}/tcp" \
+    "${PORT_HY2}/udp" "${PORT_HY2_OBFS}/udp" "${PORT_TUIC}/udp" \
+    "${PORT_SS2022}/tcp" "${PORT_SS2022}/udp" "${PORT_SS}/tcp" "${PORT_SS}/udp" \
+    "${PORT_ANYTLS}/tcp" \
+    "${PORT_VLESSR_W}/tcp" "${PORT_VLESS_GRPCR_W}/tcp" "${PORT_TROJANR_W}/tcp" "${PORT_VMESS_WS_W}/tcp" \
+    "${PORT_HY2_W}/udp" "${PORT_HY2_OBFS_W}/udp" "${PORT_TUIC_W}/udp" \
+    "${PORT_SS2022_W}/tcp" "${PORT_SS2022_W}/udp" "${PORT_SS_W}/tcp" "${PORT_SS_W}/udp" \
+    "${PORT_ANYTLS_W}/tcp"
+}
+
 open_firewall(){
-  local rules=()
-  rules+=("${PORT_VLESSR}/tcp" "${PORT_VLESS_GRPCR}/tcp" "${PORT_TROJANR}/tcp" "${PORT_VMESS_WS}/tcp")
-  rules+=("${PORT_HY2}/udp" "${PORT_HY2_OBFS}/udp" "${PORT_TUIC}/udp")
-  rules+=("${PORT_SS2022}/tcp" "${PORT_SS2022}/udp" "${PORT_SS}/tcp" "${PORT_SS}/udp")
-  rules+=("${PORT_ANYTLS}/tcp")
-  rules+=("${PORT_VLESSR_W}/tcp" "${PORT_VLESS_GRPCR_W}/tcp" "${PORT_TROJANR_W}/tcp" "${PORT_VMESS_WS_W}/tcp")
-  rules+=("${PORT_HY2_W}/udp" "${PORT_HY2_OBFS_W}/udp" "${PORT_TUIC_W}/udp")
-  rules+=("${PORT_SS2022_W}/tcp" "${PORT_SS2022_W}/udp" "${PORT_SS_W}/tcp" "${PORT_SS_W}/udp")
-  rules+=("${PORT_ANYTLS_W}/tcp")
+  local rules=() r p proto
+  mapfile -t rules < <(fw_rules)
 
   if command -v ufw >/dev/null 2>&1 && ufw status | grep -q -E "active|活跃"; then
     for r in "${rules[@]}"; do ufw allow "$r" >/dev/null 2>&1 || true; done
@@ -1248,7 +1313,6 @@ open_firewall(){
     firewall-cmd --reload >/dev/null 2>&1 || true
 
   else
-    local p proto
     for r in "${rules[@]}"; do
       p="${r%/*}"; proto="${r#*/}"
 
@@ -1272,6 +1336,32 @@ open_firewall(){
     done
 
     # 保存（netfilter-persistent 通常会把 v4/v6 一起保存）
+    command -v netfilter-persistent >/dev/null 2>&1 && netfilter-persistent save >/dev/null 2>&1 || true
+  fi
+}
+
+close_firewall_ports(){ # 回收旧端口规则：换端口时调用，参数为旧的 "port/proto" 列表
+  local old=("$@") r p proto
+  ((${#old[@]} == 0)) && return 0
+
+  if command -v ufw >/dev/null 2>&1 && ufw status | grep -q -E "active|活跃"; then
+    for r in "${old[@]}"; do ufw delete allow "$r" >/dev/null 2>&1 || true; done
+    ufw reload >/dev/null 2>&1 || true
+
+  elif command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
+    for r in "${old[@]}"; do firewall-cmd --permanent --remove-port="$r" >/dev/null 2>&1 || true; done
+    firewall-cmd --reload >/dev/null 2>&1 || true
+
+  else
+    for r in "${old[@]}"; do
+      p="${r%/*}"; proto="${r#*/}"
+      if iptables -C INPUT -p "$proto" --dport "$p" -j ACCEPT 2>/dev/null; then
+        iptables -D INPUT -p "$proto" --dport "$p" -j ACCEPT 2>/dev/null || true
+      fi
+      if command -v ip6tables >/dev/null 2>&1 && ip6tables -C INPUT -p "$proto" --dport "$p" -j ACCEPT 2>/dev/null; then
+        ip6tables -D INPUT -p "$proto" --dport "$p" -j ACCEPT 2>/dev/null || true
+      fi
+    done
     command -v netfilter-persistent >/dev/null 2>&1 && netfilter-persistent save >/dev/null 2>&1 || true
   fi
 }
@@ -1392,6 +1482,8 @@ restart_service(){
 rotate_ports(){
   ensure_installed_or_hint || return 0
   load_ports || true
+  local old_rules=()
+  mapfile -t old_rules < <(fw_rules)   # 先记下旧端口，稍后回收防火墙规则
   rand_ports_reset
 
   # 清空 20 项端口变量，触发重新分配不重复端口
@@ -1402,7 +1494,8 @@ rotate_ports(){
 
   save_all_ports          # 重新生成并保存 20 个不重复端口
   write_config            # 用新端口重写 /opt/sing-box/config.json
-  open_firewall           # ★ 新增：把“当前配置中的端口”全部放行
+  close_firewall_ports "${old_rules[@]}"   # 回收旧端口规则（原来只增不减）
+  open_firewall           # 放行当前端口
   systemctl restart "${SYSTEMD_SERVICE}"
 
   info "已更换端口并重启。"
@@ -1428,7 +1521,11 @@ deploy_native(){
   "$BIN_PATH" check -c "$CONF_JSON"
   info "写入并启用 systemd 服务 ..."
   write_systemd
-  systemctl restart "${SYSTEMD_SERVICE}" >/dev/null 2>&1 || true
+  systemctl restart "${SYSTEMD_SERVICE}" >/dev/null 2>&1 \
+    || die "服务启动失败：journalctl -u ${SYSTEMD_SERVICE} -n 50"
+  sleep 1
+  systemctl is-active --quiet "${SYSTEMD_SERVICE}" \
+    || die "服务未处于运行状态：journalctl -u ${SYSTEMD_SERVICE} -n 50"
   open_firewall
   echo; echo -e "${C_BOLD}${C_GREEN}★ 部署完成（20 节点）${C_RESET}"; echo
   # 打印链接并直接退出
@@ -1451,15 +1548,20 @@ menu(){
   case "${op:-}" in
   1)
   sbp_bootstrap                                     # 依赖/二进制回退
-  set +e                                            # ← 关闭严格退出，避免中途被杀掉
   echo -e "${C_BLUE}[信息] 正在检查 sing-box 安装状态...${C_RESET}"
-  install_singbox            || true
-  ensure_warpcli_proxy        || true
-  write_config               || { echo "[ERR] 生成配置失败"; }
-  write_systemd              || true
-  open_firewall              || true
-  systemctl restart "${SYSTEMD_SERVICE}" || true
-  set -e                                            # ← 恢复严格模式
+  # 任何一步失败都中止，不再带着半成品打印“部署完成”
+  install_singbox            || die "sing-box 安装失败，部署中止"
+  precheck_warp_support      || true                # 无 deb/rpm 系包管理器时自动关闭 WARP
+  ensure_warpcli_proxy       || warn "WARP 客户端未就绪，WARP 节点可能不可用（已继续布置直连节点）"
+  write_config               || die "生成 config.json 失败，部署中止"
+  "$BIN_PATH" check -c "$CONF_JSON" || die "sing-box 配置校验失败，部署中止（见上方报错）"
+  write_systemd              || die "写入 systemd 服务失败，部署中止"
+  open_firewall              || warn "防火墙放行失败，请手动放行端口"
+  systemctl restart "${SYSTEMD_SERVICE}" || die "服务启动失败：journalctl -u ${SYSTEMD_SERVICE} -n 50"
+  sleep 1
+  systemctl is-active --quiet "${SYSTEMD_SERVICE}" \
+                             || die "服务未处于运行状态：journalctl -u ${SYSTEMD_SERVICE} -n 50"
+  echo; echo -e "${C_BOLD}${C_GREEN}★ 部署完成（20 节点）${C_RESET}"; echo
   print_links_grouped
   exit 0                                          # ← 打印后直接退出
   ;;
