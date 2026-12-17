@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ============================================================
 #  Sing-Box-Pro 管理脚本（20 节点：直连 10 + WARP 10）
-#  Version: v4.8.3-pro.1
+#  Version: v4.8.4-pro.1
 #  Upstream: Sing-Box-Plus v4.8.0 行为等价重构，全部资源地址指向自有仓库
 #  Repo: https://github.com/tulkun001/Sing-Box-Pro
 # ============================================================
@@ -345,31 +345,43 @@ install_singbox_binary() {
   mk_tmp || return 1; tmp="$MKTMP_OUT"
 
   ensure_jq_static || { echo "[ERROR] 无法获取 jq，二进制模式失败"; rm -rf "$tmp"; return 1; }
-json="$(with_retry 3 sbp_api_get "/releases/tags/${SBP_TAG_SINGBOX}")" || json=""
+  local api_path="/releases/tags/${SBP_TAG_SINGBOX}"
+  [[ "${SBP_TAG_SINGBOX}" == "latest" ]] && api_path="/releases/latest"
+  json="$(with_retry 3 sbp_api_get "$api_path")" || json=""
   url="$(printf '%s' "${json:-{\}}" | jq -r --arg a "$goarch" '
     .assets[]? | select(.name|test("linux-" + $a + "\\.(tar\\.(xz|gz)|zip)$")) | .browser_download_url
   ' 2>/dev/null | head -n1)"
 
   # API 不可用（限流 / 无 Token 访问私有仓库）时，按固定命名拼 Release 资产地址
   if [ -z "$url" ] || [ "$url" = "null" ]; then
-    local ver="${SBP_TAG_SINGBOX#v}"
+    local ver="${SBP_TAG_SINGBOX#v}" dl_prefix="$SBP_REL_BASE/${SBP_TAG_SINGBOX}" resolved=""
+    if [[ "${SBP_TAG_SINGBOX}" == "latest" ]]; then
+      resolved="$(printf '%s' "${json:-{}}" | jq -r '.tag_name // empty' 2>/dev/null || true)"
+      if [[ -n "$resolved" ]]; then
+        ver="${resolved#v}"; dl_prefix="${SBP_REL_BASE}/${resolved}"
+      else
+        ver=""; dl_prefix="${SBP_REPO_URL}/releases/latest/download"
+      fi
+    fi
     for ext in tar.gz tar.xz zip; do
-      url="${SBP_REL_BASE}/${SBP_TAG_SINGBOX}/sing-box-${ver}-linux-${goarch}.${ext}"
+      url="${dl_prefix}/sing-box-${ver:+${ver}-}linux-${goarch}.${ext}"
       sbp_head_ok "$url" && break || url=""
     done
   fi
 
   if [ -z "$url" ] || [ "$url" = "null" ]; then
-    echo "[ERROR] 未找到匹配架构($goarch)的 sing-box 资产"; sbp_hint_mirror "${SBP_REL_BASE}/${SBP_TAG_SINGBOX}/sing-box-*-linux-${goarch}.tar.gz" "Releases tag ${SBP_TAG_SINGBOX}"; rm -rf "$tmp"; return 1
+    local hint_prefix="$SBP_REL_BASE/${SBP_TAG_SINGBOX}"
+    [[ "${SBP_TAG_SINGBOX}" == "latest" ]] && hint_prefix="${SBP_REPO_URL}/releases/latest/download"
+    echo "[ERROR] 未找到匹配架构($goarch)的 sing-box 资产"; sbp_hint_mirror "${hint_prefix}/sing-box-*-linux-${goarch}.tar.gz" "Releases tag ${SBP_TAG_SINGBOX}"; rm -rf "$tmp"; return 1
   fi
 
   pkg="$tmp/pkg"
   with_retry 3 sbp_fetch "$url" "$pkg" || { rm -rf "$tmp"; return 1; }
 
   case "$url" in
-    *.tar.xz)  if command -v xz >/dev/null 2>&1; then tar -xJf "$pkg" -C "$tmp"; else echo "[ERROR] 缺少 xz；请安装 xz/xz-utils 或换 .tar.gz/.zip"; rm -rf "$tmp"; return 1; fi ;;
-    *.tar.gz)  tar -xzf "$pkg" -C "$tmp" ;;
-    *.zip)     unzip -q "$pkg" -d "$tmp" || { echo "[ERROR] 缺少 unzip"; rm -rf "$tmp"; return 1; } ;;
+    *.tar.xz)  if command -v xz >/dev/null 2>&1; then tar -xJf "$pkg" -C "$tmp" || { echo "[ERROR] 解压失败：$url"; rm -rf "$tmp"; return 1; }; else echo "[ERROR] 缺少 xz；请安装 xz/xz-utils 或换 .tar.gz/.zip"; rm -rf "$tmp"; return 1; fi ;;
+    *.tar.gz)  tar -xzf "$pkg" -C "$tmp" || { echo "[ERROR] 解压失败：$url"; rm -rf "$tmp"; return 1; } ;;
+    *.zip)     unzip -q "$pkg" -d "$tmp" || { echo "[ERROR] 解压失败：$url"; rm -rf "$tmp"; return 1; } ;;
     *)         echo "[ERROR] 未知包格式：$url"; rm -rf "$tmp"; return 1 ;;
   esac
 
@@ -377,6 +389,7 @@ json="$(with_retry 3 sbp_api_get "/releases/tags/${SBP_TAG_SINGBOX}")" || json="
   [ -n "$fn" ] || { echo "[ERROR] 包内未找到 sing-box"; rm -rf "$tmp"; return 1; }
 
   install -m 0755 "$fn" "$BIN_PATH" || { rm -rf "$tmp"; return 1; }
+  "$BIN_PATH" version >/dev/null 2>&1 || { echo "[ERROR] 安装后自检失败：$BIN_PATH 无法运行"; rm -rf "$tmp"; return 1; }
   rm -rf "$tmp"
   echo "[OK] 已安装 sing-box 到 $BIN_PATH"
 }
@@ -456,7 +469,7 @@ SBP_REALITY_RECHECK=${SBP_REALITY_RECHECK:-0}
 
 # 常量
 SCRIPT_NAME="Sing-Box-Pro 管理脚本"
-SCRIPT_VERSION="v4.8.3-pro.1"
+SCRIPT_VERSION="v4.8.4-pro.1"
 REALITY_SERVER=${REALITY_SERVER:-www.microsoft.com}
 REALITY_SERVER_PORT=${REALITY_SERVER_PORT:-443}
 # REALITY 偷域名池：每个 reality inbound 安装时各自随机抽一个，抽中后写入 creds.env 持久化，
@@ -487,7 +500,7 @@ arch_map() {
     x86_64|amd64) echo "amd64" ;;
     aarch64|arm64) echo "arm64" ;;
     armv7l|armv7) echo "armv7" ;;
-    armv6l)       echo "armv7" ;;   # 上游无 armv6，回退 armv7
+    armv6l)       err "不支持的 CPU 架构：armv6l（armv7 二进制存在指令集不兼容风险）"; return 1 ;;
     i386|i686)    echo "386"  ;;
     *)            err "不支持的 CPU 架构：$(uname -m)（无对应发行资产，请自行编译或换机）"; return 1 ;;
   esac
@@ -536,34 +549,35 @@ urlenc(){ # 纯 bash urlencode（不依赖 python）
   printf "%s" "$out"
 }
 
-safe_source_env(){ # 安全 source，忽略不存在文件
-  local f="$1"; [[ -f "$f" ]] || return 1
-  set +u; # 避免未定义变量报错
-  # shellcheck disable=SC1090
-  source "$f"
-  set -u
+safe_source_env(){ # 白名单键值解析，不执行配置文件内容
+  local f="$1" line key val
+  [[ -f "$f" && -r "$f" ]] || return 1
+  local allowed=" BIN_PATH ENABLE_WARP ENABLE_VLESS_REALITY ENABLE_VLESS_GRPCR ENABLE_TROJAN_REALITY ENABLE_HYSTERIA2 ENABLE_VMESS_WS ENABLE_HY2_OBFS ENABLE_SS2022 ENABLE_SS ENABLE_TUIC ENABLE_ANYTLS WARP_AUTO_DISABLED SBP_REALITY_RECHECK REALITY_SERVER REALITY_SERVER_PORT GRPC_SERVICE VMESS_WS_PATH SBP_PUBLIC_IP SBP_PUBLIC_IP6 UUID HY2_PWD REALITY_PRIV REALITY_PUB REALITY_SID HY2_PWD2 HY2_OBFS_PWD SS2022_KEY SS_PWD TUIC_UUID TUIC_PWD ANYTLS_PWD RS_VR RS_GR RS_TR RS_VRW RS_GRW RS_TRW PORT_VLESSR PORT_VLESS_GRPCR PORT_TROJANR PORT_HY2 PORT_VMESS_WS PORT_HY2_OBFS PORT_SS2022 PORT_SS PORT_TUIC PORT_ANYTLS PORT_VLESSR_W PORT_VLESS_GRPCR_W PORT_TROJANR_W PORT_HY2_W PORT_VMESS_WS_W PORT_HY2_OBFS_W PORT_SS2022_W PORT_SS_W PORT_TUIC_W PORT_ANYTLS_W WARP_PRIVATE_KEY WARP_PEER_PUBLIC_KEY WARP_ENDPOINT_HOST WARP_ENDPOINT_PORT WARP_ADDRESS_V4 WARP_ADDRESS_V6 WARP_RESERVED_1 WARP_RESERVED_2 WARP_RESERVED_3 "
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    [[ -z "${line//[[:space:]]/}" || "$line" =~ ^[[:space:]]*# ]] && continue
+    [[ "$line" =~ ^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]] || { err "配置文件格式错误：$f"; return 1; }
+    key="${BASH_REMATCH[1]}"; val="${BASH_REMATCH[2]}"
+    case " $allowed " in *" $key "*) ;; *) err "配置文件包含不允许的变量：$key"; return 1 ;; esac
+    printf -v "$key" '%s' "$val"
+  done < "$f"
+  return 0
 }
 
 get_ip4(){ # 取本机出口 IPv4：本机路由推导，不访问任何外部回显服务
   local ip="${SBP_PUBLIC_IP:-}"
-  # 取不到 IP 不能升级成脚本退出：管道里任一命令非零（无 ip 命令 / 无默认路由）都会被 pipefail 放大，
-  # 而 set -e 在函数体内生效，结果就是选 2) 后整个脚本静默退出。每处探测都吞掉退出码。
   if [[ -z "$ip" ]] && command -v ip >/dev/null 2>&1; then
     ip=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}' || true)
   fi
   if [[ -z "$ip" ]] && command -v hostname >/dev/null 2>&1; then
     ip=$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9]+(\.[0-9]+){3}$' | grep -vE '^127\.' | head -n1 || true)
   fi
-  # NAT / 容器型 VPS：路由源地址是内网段，外部无法直连，链接会失效
   case "$ip" in
-    10.*|192.168.*|169.254.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*|127.*)
-      if [[ -z "${_SBP_IP4_WARNED:-}" ]]; then
-        err "推导出的地址 ${ip} 是内网地址（NAT / 容器型 VPS），生成的分享链接外部不可达"
-        err "请先执行 export SBP_PUBLIC_IP=你的公网IP，再重新生成链接"
-        _SBP_IP4_WARNED=1
-      fi ;;
+    ""|10.*|192.168.*|169.254.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*|127.*)
+      err "未检测到可路由的公网 IPv4（NAT/容器型 VPS 请设置 SBP_PUBLIC_IP）"
+      return 1 ;;
   esac
-  echo "${ip:-127.0.0.1}"
+  printf '%s' "$ip"
 }
 
 get_ip6(){ # 取本机出口 IPv6（无 IPv6 则返回空）
@@ -1068,11 +1082,11 @@ PYEOF
     fi
   fi
 
-  # proxy 模式：不改系统默认路由
-  warp-cli mode proxy >/dev/null 2>&1 || true
+  # proxy 模式：不改系统默认路由，设置失败时不再继续
+  warp-cli mode proxy >/dev/null 2>&1 || { err "WARP proxy 模式设置失败，停止连接"; return 1; }
 
   # 连接
-  warp-cli connect >/dev/null 2>&1 || return 1
+  warp-cli connect >/dev/null 2>&1 || { err "WARP 连接失败"; return 1; }
 
   # 等待 socks 端口监听
   for i in {1..12}; do
@@ -1091,17 +1105,21 @@ PYEOF
 
   # 真正可用性测试：经 SOCKS5 拉取本仓库资源（自有地址，不依赖任何第三方 URL）
   # 判定：000 = 链路不通；其余（2xx / 401 / 404，仓库私有或匿名无权限时返回 404）都说明出网链路已通
-  local probe_code
-  probe_code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 12 \
+  local probe_code="000"
+  if ! probe_code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 12 \
       --proxy "socks5h://${WARP_SOCKS_HOST}:${WARP_SOCKS_PORT}" \
-      "${SBP_RAW_BASE}/README.md" 2>/dev/null || echo 000)
+      "${SBP_RAW_BASE}/README.md" 2>/dev/null); then
+    probe_code="000"
+  fi
   if [[ "$probe_code" = "000" || -z "$probe_code" ]]; then
     err "WARP 代理测试失败：SOCKS5 ${WARP_SOCKS_HOST}:${WARP_SOCKS_PORT} 无法出网"
+    warp-cli disconnect >/dev/null 2>&1 || true
     warp-cli status || true
     return 1
   fi
   if ! warp-cli status 2>/dev/null | grep -qi "connected\|已连接"; then
     err "WARP 代理测试失败：warp-cli 状态非 Connected"
+    warp-cli disconnect >/dev/null 2>&1 || true
     warp-cli status || true
     return 1
   fi
@@ -1231,11 +1249,17 @@ install_singbox() {
 }
 
 # ===== systemd =====
-write_systemd(){ cat > "/etc/systemd/system/${SYSTEMD_SERVICE}" <<EOF
+write_systemd(){
+  local svc_after="network-online.target" svc_desc="Sing-Box (Native)"
+  if [[ "${ENABLE_WARP:-true}" == "true" ]]; then
+    svc_after="network-online.target warp-svc.service"
+    svc_desc="Sing-Box (Native + WARP)"
+  fi
+  cat > "/etc/systemd/system/${SYSTEMD_SERVICE}" <<EOF
 [Unit]
-Description=Sing-Box (Native 20 nodes)
-After=network-online.target warp-svc.service
-Wants=network-online.target warp-svc.service
+Description=${svc_desc}
+After=${svc_after}
+Wants=${svc_after}
 Requires=network-online.target
 
 [Service]
@@ -1305,6 +1329,16 @@ write_config(){
   --argjson PW4 "$PORT_HY2_W" --argjson PW5 "$PORT_VMESS_WS_W" --argjson PW6 "$PORT_HY2_OBFS_W" \
   --argjson PW7 "$PORT_SS2022_W" --argjson PW8 "$PORT_SS_W" --argjson PW9 "$PORT_TUIC_W" --argjson PW10 "$PORT_ANYTLS_W" \
   --arg ENABLE_WARP "$ENABLE_WARP" \
+  --arg ENABLE_VLESS_REALITY "${ENABLE_VLESS_REALITY:-true}" \
+  --arg ENABLE_VLESS_GRPCR "${ENABLE_VLESS_GRPCR:-true}" \
+  --arg ENABLE_TROJAN_REALITY "${ENABLE_TROJAN_REALITY:-true}" \
+  --arg ENABLE_HYSTERIA2 "${ENABLE_HYSTERIA2:-true}" \
+  --arg ENABLE_VMESS_WS "${ENABLE_VMESS_WS:-true}" \
+  --arg ENABLE_HY2_OBFS "${ENABLE_HY2_OBFS:-true}" \
+  --arg ENABLE_SS2022 "${ENABLE_SS2022:-true}" \
+  --arg ENABLE_SS "${ENABLE_SS:-true}" \
+  --arg ENABLE_TUIC "${ENABLE_TUIC:-true}" \
+  --arg ENABLE_ANYTLS "${ENABLE_ANYTLS:-true}" \
   --arg WPRIV "${WARP_PRIVATE_KEY:-}" --arg WPPUB "${WARP_PEER_PUBLIC_KEY:-}" \
   --arg WHOST "${WARP_ENDPOINT_HOST:-}" --argjson WPORT "${WARP_ENDPOINT_PORT:-0}" \
   --arg W4 "${WARP_ADDRESS_V4:-}" --arg W6 "${WARP_ADDRESS_V6:-}" \
@@ -1323,7 +1357,18 @@ write_config(){
 
   def warp_outbound:
     {type:"socks", tag:"warp", server:$WSHOST, server_port:$WSPORT};
-
+  def warp_tags: [
+    if $ENABLE_VLESS_REALITY=="true" then "vless-reality-warp" else empty end,
+    if $ENABLE_VLESS_GRPCR=="true" then "vless-grpcr-warp" else empty end,
+    if $ENABLE_TROJAN_REALITY=="true" then "trojan-reality-warp" else empty end,
+    if $ENABLE_HYSTERIA2=="true" then "hy2-warp" else empty end,
+    if $ENABLE_VMESS_WS=="true" then "vmess-ws-warp" else empty end,
+    if $ENABLE_HY2_OBFS=="true" then "hy2-obfs-warp" else empty end,
+    if $ENABLE_SS2022=="true" then "ss2022-warp" else empty end,
+    if $ENABLE_SS=="true" then "ss-warp" else empty end,
+    if $ENABLE_TUIC=="true" then "tuic-v5-warp" else empty end,
+    if $ENABLE_ANYTLS=="true" then "anytls-warp" else empty end
+  ];
 
   {
     log:{level:"info", timestamp:true},
@@ -1331,40 +1376,29 @@ write_config(){
   # WARP 关闭时只留 10 个直连 inbound：原来无条件写 20 条，导致提示说“只部署 10 个直连节点”，
   # 实际却生成 20 个可连节点（warp 组退化成 direct），排障时对不上。
   inbounds: (
-    if $ENABLE_WARP=="true" then [
-      (inbound_vless_flow($P1; $RS_VR) + {tag:"vless-reality"}),
-      (inbound_vless($P2; $RS_GR) + {tag:"vless-grpcr", transport:{type:"grpc", service_name:$GRPC}}),
-      (inbound_trojan($P3; $RS_TR) + {tag:"trojan-reality"}),
-      (inbound_hy2($P4) + {tag:"hy2"}),
-      (inbound_vmess_ws($P5) + {tag:"vmess-ws"}),
-      (inbound_hy2_obfs($P6) + {tag:"hy2-obfs"}),
-      (inbound_ss2022($P7) + {tag:"ss2022"}),
-      (inbound_ss($P8) + {tag:"ss"}),
-      (inbound_tuic($P9) + {tag:"tuic-v5"}),
-      (inbound_anytls($P10) + {tag:"anytls"}),
-
-      (inbound_vless_flow($PW1; $RS_VRW) + {tag:"vless-reality-warp"}),
-      (inbound_vless($PW2; $RS_GRW) + {tag:"vless-grpcr-warp", transport:{type:"grpc", service_name:$GRPC}}),
-      (inbound_trojan($PW3; $RS_TRW) + {tag:"trojan-reality-warp"}),
-      (inbound_hy2($PW4) + {tag:"hy2-warp"}),
-      (inbound_vmess_ws($PW5) + {tag:"vmess-ws-warp"}),
-      (inbound_hy2_obfs($PW6) + {tag:"hy2-obfs-warp"}),
-      (inbound_ss2022($PW7) + {tag:"ss2022-warp"}),
-      (inbound_ss($PW8) + {tag:"ss-warp"}),
-      (inbound_tuic($PW9) + {tag:"tuic-v5-warp"}),
-      (inbound_anytls($PW10) + {tag:"anytls-warp"})
-    ] else [
-      (inbound_vless_flow($P1; $RS_VR) + {tag:"vless-reality"}),
-      (inbound_vless($P2; $RS_GR) + {tag:"vless-grpcr", transport:{type:"grpc", service_name:$GRPC}}),
-      (inbound_trojan($P3; $RS_TR) + {tag:"trojan-reality"}),
-      (inbound_hy2($P4) + {tag:"hy2"}),
-      (inbound_vmess_ws($P5) + {tag:"vmess-ws"}),
-      (inbound_hy2_obfs($P6) + {tag:"hy2-obfs"}),
-      (inbound_ss2022($P7) + {tag:"ss2022"}),
-      (inbound_ss($P8) + {tag:"ss"}),
-      (inbound_tuic($P9) + {tag:"tuic-v5"}),
-      (inbound_anytls($P10) + {tag:"anytls"})
-    ] end
+    ([
+      if $ENABLE_VLESS_REALITY=="true" then (inbound_vless_flow($P1; $RS_VR) + {tag:"vless-reality"}) else empty end,
+      if $ENABLE_VLESS_GRPCR=="true" then (inbound_vless($P2; $RS_GR) + {tag:"vless-grpcr", transport:{type:"grpc", service_name:$GRPC}}) else empty end,
+      if $ENABLE_TROJAN_REALITY=="true" then (inbound_trojan($P3; $RS_TR) + {tag:"trojan-reality"}) else empty end,
+      if $ENABLE_HYSTERIA2=="true" then (inbound_hy2($P4) + {tag:"hy2"}) else empty end,
+      if $ENABLE_VMESS_WS=="true" then (inbound_vmess_ws($P5) + {tag:"vmess-ws"}) else empty end,
+      if $ENABLE_HY2_OBFS=="true" then (inbound_hy2_obfs($P6) + {tag:"hy2-obfs"}) else empty end,
+      if $ENABLE_SS2022=="true" then (inbound_ss2022($P7) + {tag:"ss2022"}) else empty end,
+      if $ENABLE_SS=="true" then (inbound_ss($P8) + {tag:"ss"}) else empty end,
+      if $ENABLE_TUIC=="true" then (inbound_tuic($P9) + {tag:"tuic-v5"}) else empty end,
+      if $ENABLE_ANYTLS=="true" then (inbound_anytls($P10) + {tag:"anytls"}) else empty end
+    ]) + (if $ENABLE_WARP=="true" then [
+      if $ENABLE_VLESS_REALITY=="true" then (inbound_vless_flow($PW1; $RS_VRW) + {tag:"vless-reality-warp"}) else empty end,
+      if $ENABLE_VLESS_GRPCR=="true" then (inbound_vless($PW2; $RS_GRW) + {tag:"vless-grpcr-warp", transport:{type:"grpc", service_name:$GRPC}}) else empty end,
+      if $ENABLE_TROJAN_REALITY=="true" then (inbound_trojan($PW3; $RS_TRW) + {tag:"trojan-reality-warp"}) else empty end,
+      if $ENABLE_HYSTERIA2=="true" then (inbound_hy2($PW4) + {tag:"hy2-warp"}) else empty end,
+      if $ENABLE_VMESS_WS=="true" then (inbound_vmess_ws($PW5) + {tag:"vmess-ws-warp"}) else empty end,
+      if $ENABLE_HY2_OBFS=="true" then (inbound_hy2_obfs($PW6) + {tag:"hy2-obfs-warp"}) else empty end,
+      if $ENABLE_SS2022=="true" then (inbound_ss2022($PW7) + {tag:"ss2022-warp"}) else empty end,
+      if $ENABLE_SS=="true" then (inbound_ss($PW8) + {tag:"ss-warp"}) else empty end,
+      if $ENABLE_TUIC=="true" then (inbound_tuic($PW9) + {tag:"tuic-v5-warp"}) else empty end,
+      if $ENABLE_ANYTLS=="true" then (inbound_anytls($PW10) + {tag:"anytls-warp"}) else empty end
+    ] else [] end)
   ),
     outbounds: (
       if $ENABLE_WARP=="true" then
@@ -1375,9 +1409,9 @@ write_config(){
     ),
     route: (
       if $ENABLE_WARP=="true" then
-        { default_domain_resolver:"dns-remote", rules:[
-            { inbound: ["vless-reality-warp","vless-grpcr-warp","trojan-reality-warp","hy2-warp","vmess-ws-warp","hy2-obfs-warp","ss2022-warp","ss-warp","tuic-v5-warp","anytls-warp"], outbound:"warp" }
-          ],
+        { default_domain_resolver:"dns-remote", rules:(
+            if (warp_tags|length) > 0 then [{ inbound: warp_tags, outbound:"warp" }] else [] end
+          ),
           final:"direct"
         }
       else
@@ -1401,16 +1435,31 @@ write_config(){
 }
 
 # ===== 防火墙 =====
-fw_rules(){ # 输出当前配置的 "port/proto" 列表（open / close 共用同一份）
-  printf '%s\n' \
-    "${PORT_VLESSR}/tcp" "${PORT_VLESS_GRPCR}/tcp" "${PORT_TROJANR}/tcp" "${PORT_VMESS_WS}/tcp" \
-    "${PORT_HY2}/udp" "${PORT_HY2_OBFS}/udp" "${PORT_TUIC}/udp" \
-    "${PORT_SS2022}/tcp" "${PORT_SS2022}/udp" "${PORT_SS}/tcp" "${PORT_SS}/udp" \
-    "${PORT_ANYTLS}/tcp" \
-    "${PORT_VLESSR_W}/tcp" "${PORT_VLESS_GRPCR_W}/tcp" "${PORT_TROJANR_W}/tcp" "${PORT_VMESS_WS_W}/tcp" \
-    "${PORT_HY2_W}/udp" "${PORT_HY2_OBFS_W}/udp" "${PORT_TUIC_W}/udp" \
-    "${PORT_SS2022_W}/tcp" "${PORT_SS2022_W}/udp" "${PORT_SS_W}/tcp" "${PORT_SS_W}/udp" \
-    "${PORT_ANYTLS_W}/tcp"
+fw_rules(){ # 输出当前实际启用协议的 "port/proto" 列表
+  local rules=()
+  if [[ "${ENABLE_VLESS_REALITY:-true}" == "true" ]]; then rules+=("${PORT_VLESSR}/tcp"); fi
+  if [[ "${ENABLE_VLESS_GRPCR:-true}" == "true" ]]; then rules+=("${PORT_VLESS_GRPCR}/tcp"); fi
+  if [[ "${ENABLE_TROJAN_REALITY:-true}" == "true" ]]; then rules+=("${PORT_TROJANR}/tcp"); fi
+  if [[ "${ENABLE_VMESS_WS:-true}" == "true" ]]; then rules+=("${PORT_VMESS_WS}/tcp"); fi
+  if [[ "${ENABLE_HYSTERIA2:-true}" == "true" ]]; then rules+=("${PORT_HY2}/udp"); fi
+  if [[ "${ENABLE_HY2_OBFS:-true}" == "true" ]]; then rules+=("${PORT_HY2_OBFS}/udp"); fi
+  if [[ "${ENABLE_TUIC:-true}" == "true" ]]; then rules+=("${PORT_TUIC}/udp"); fi
+  if [[ "${ENABLE_SS2022:-true}" == "true" ]]; then rules+=("${PORT_SS2022}/tcp" "${PORT_SS2022}/udp"); fi
+  if [[ "${ENABLE_SS:-true}" == "true" ]]; then rules+=("${PORT_SS}/tcp" "${PORT_SS}/udp"); fi
+  if [[ "${ENABLE_ANYTLS:-true}" == "true" ]]; then rules+=("${PORT_ANYTLS}/tcp"); fi
+  if [[ "${ENABLE_WARP:-true}" == "true" ]]; then
+    if [[ "${ENABLE_VLESS_REALITY:-true}" == "true" ]]; then rules+=("${PORT_VLESSR_W}/tcp"); fi
+    if [[ "${ENABLE_VLESS_GRPCR:-true}" == "true" ]]; then rules+=("${PORT_VLESS_GRPCR_W}/tcp"); fi
+    if [[ "${ENABLE_TROJAN_REALITY:-true}" == "true" ]]; then rules+=("${PORT_TROJANR_W}/tcp"); fi
+    if [[ "${ENABLE_VMESS_WS:-true}" == "true" ]]; then rules+=("${PORT_VMESS_WS_W}/tcp"); fi
+    if [[ "${ENABLE_HYSTERIA2:-true}" == "true" ]]; then rules+=("${PORT_HY2_W}/udp"); fi
+    if [[ "${ENABLE_HY2_OBFS:-true}" == "true" ]]; then rules+=("${PORT_HY2_OBFS_W}/udp"); fi
+    if [[ "${ENABLE_TUIC:-true}" == "true" ]]; then rules+=("${PORT_TUIC_W}/udp"); fi
+    if [[ "${ENABLE_SS2022:-true}" == "true" ]]; then rules+=("${PORT_SS2022_W}/tcp" "${PORT_SS2022_W}/udp"); fi
+    if [[ "${ENABLE_SS:-true}" == "true" ]]; then rules+=("${PORT_SS_W}/tcp" "${PORT_SS_W}/udp"); fi
+    if [[ "${ENABLE_ANYTLS:-true}" == "true" ]]; then rules+=("${PORT_ANYTLS_W}/tcp"); fi
+  fi
+  if (( ${#rules[@]} > 0 )); then printf '%s\n' "${rules[@]}"; fi
 }
 
 open_firewall(){
@@ -1499,72 +1548,118 @@ print_links_grouped(){
   local mode="${1:-4}" ip host warp_on=0
   [[ "${ENABLE_WARP:-true}" == "true" ]] && warp_on=1
   if [[ "$mode" == "6" ]]; then
-    ip="$(get_ip6)"
+    ip="$(get_ip6 2>/dev/null || true)"
     if [[ -z "$ip" ]]; then
       warn "未检测到公网 IPv6，自动回退到 IPv4"
-      ip="$(get_ip4)"
+      ip="$(get_ip4 2>/dev/null || true)"
       mode="4"
     fi
   else
-    ip="$(get_ip4)"
+    ip="$(get_ip4 2>/dev/null || true)"
+  fi
+  if [[ -z "$ip" ]]; then
+    err "无法确定公网地址，请设置 SBP_PUBLIC_IP / SBP_PUBLIC_IP6 后重试"
+    return 1
   fi
   host="$(fmt_host_for_uri "$ip")"
   local links_direct=() links_warp=()
-  # 直连节点（10 条）
-  links_direct+=("vless://${UUID}@${host}:${PORT_VLESSR}?encryption=none&flow=xtls-rprx-vision&security=reality&sni=${RS_VR}&fp=chrome&pbk=${REALITY_PUB}&sid=${REALITY_SID}&type=tcp#vless-reality")
-  links_direct+=("vless://${UUID}@${host}:${PORT_VLESS_GRPCR}?encryption=none&security=reality&sni=${RS_GR}&fp=chrome&pbk=${REALITY_PUB}&sid=${REALITY_SID}&type=grpc&serviceName=${GRPC_SERVICE}#vless-grpc-reality")
-  links_direct+=("trojan://${UUID}@${host}:${PORT_TROJANR}?security=reality&sni=${RS_TR}&fp=chrome&pbk=${REALITY_PUB}&sid=${REALITY_SID}&type=tcp#trojan-reality")
-  links_direct+=("hy2://$(urlenc "${HY2_PWD}")@${host}:${PORT_HY2}?insecure=1&allowInsecure=1&sni=${REALITY_SERVER}#hysteria2")
-  # vmess 的 add 也用 host（IPv6 带 []）：裸 IPv6 在部分客户端里会被拼成错误地址
-  local VMESS_JSON; VMESS_JSON=$(cat <<JSON
+  # 直连节点：按 ENABLE_* 实际启用状态生成，避免配置里没有 inbound 却输出链接
+  if [[ "${ENABLE_VLESS_REALITY:-true}" == "true" ]]; then
+    links_direct+=("vless://${UUID}@${host}:${PORT_VLESSR}?encryption=none&flow=xtls-rprx-vision&security=reality&sni=${RS_VR}&fp=chrome&pbk=${REALITY_PUB}&sid=${REALITY_SID}&type=tcp#vless-reality")
+  fi
+  if [[ "${ENABLE_VLESS_GRPCR:-true}" == "true" ]]; then
+    links_direct+=("vless://${UUID}@${host}:${PORT_VLESS_GRPCR}?encryption=none&security=reality&sni=${RS_GR}&fp=chrome&pbk=${REALITY_PUB}&sid=${REALITY_SID}&type=grpc&serviceName=${GRPC_SERVICE}#vless-grpc-reality")
+  fi
+  if [[ "${ENABLE_TROJAN_REALITY:-true}" == "true" ]]; then
+    links_direct+=("trojan://${UUID}@${host}:${PORT_TROJANR}?security=reality&sni=${RS_TR}&fp=chrome&pbk=${REALITY_PUB}&sid=${REALITY_SID}&type=tcp#trojan-reality")
+  fi
+  if [[ "${ENABLE_HYSTERIA2:-true}" == "true" ]]; then
+    links_direct+=("hy2://$(urlenc "${HY2_PWD}")@${host}:${PORT_HY2}?insecure=1&allowInsecure=1&sni=${REALITY_SERVER}#hysteria2")
+  fi
+  if [[ "${ENABLE_VMESS_WS:-true}" == "true" ]]; then
+    # vmess 的 add 也用 host（IPv6 带 []）：裸 IPv6 在部分客户端里会被拼成错误地址
+    local VMESS_JSON; VMESS_JSON=$(cat <<JSON
 {"v":"2","ps":"vmess-ws","add":"${host}","port":"${PORT_VMESS_WS}","id":"${UUID}","aid":"0","net":"ws","type":"none","host":"","path":"${VMESS_WS_PATH}","tls":""}
 JSON
-  )
-  links_direct+=("vmess://$(printf "%s" "$VMESS_JSON" | b64enc)")
-  links_direct+=("hy2://$(urlenc "${HY2_PWD2}")@${host}:${PORT_HY2_OBFS}?insecure=1&allowInsecure=1&sni=${REALITY_SERVER}&alpn=h3&obfs=salamander&obfs-password=$(urlenc "${HY2_OBFS_PWD}")#hysteria2-obfs")
-  links_direct+=("ss://$(printf "%s" "2022-blake3-aes-256-gcm:${SS2022_KEY}" | b64enc)@${host}:${PORT_SS2022}#ss2022")
-  links_direct+=("ss://$(printf "%s" "aes-256-gcm:${SS_PWD}" | b64enc)@${host}:${PORT_SS}#ss")
-  links_direct+=("tuic://${UUID}:$(urlenc "${UUID}")@${host}:${PORT_TUIC}?congestion_control=bbr&alpn=h3&insecure=1&allowInsecure=1&sni=${REALITY_SERVER}#tuic-v5")
-  links_direct+=("anytls://$(urlenc "${ANYTLS_PWD}")@${host}:${PORT_ANYTLS}?insecure=1&sni=${REALITY_SERVER}#anytls")
-
-  # WARP 10 条：config 里没有这些 inbound 时不能再打印，否则用户导入 10 个连不上的节点
-  if (( warp_on == 1 )); then
-    links_warp+=("vless://${UUID}@${host}:${PORT_VLESSR_W}?encryption=none&flow=xtls-rprx-vision&security=reality&sni=${RS_VRW}&fp=chrome&pbk=${REALITY_PUB}&sid=${REALITY_SID}&type=tcp#vless-reality-warp")
-    links_warp+=("vless://${UUID}@${host}:${PORT_VLESS_GRPCR_W}?encryption=none&security=reality&sni=${RS_GRW}&fp=chrome&pbk=${REALITY_PUB}&sid=${REALITY_SID}&type=grpc&serviceName=${GRPC_SERVICE}#vless-grpc-reality-warp")
-    links_warp+=("trojan://${UUID}@${host}:${PORT_TROJANR_W}?security=reality&sni=${RS_TRW}&fp=chrome&pbk=${REALITY_PUB}&sid=${REALITY_SID}&type=tcp#trojan-reality-warp")
-    links_warp+=("hy2://$(urlenc "${HY2_PWD}")@${host}:${PORT_HY2_W}?insecure=1&allowInsecure=1&sni=${REALITY_SERVER}#hysteria2-warp")
-    local VMESS_JSON_W; VMESS_JSON_W=$(cat <<JSON
-{"v":"2","ps":"vmess-ws-warp","add":"${host}","port":"${PORT_VMESS_WS_W}","id":"${UUID}","aid":"0","net":"ws","type":"none","host":"","path":"${VMESS_WS_PATH}","tls":""}
-JSON
     )
-    links_warp+=("vmess://$(printf "%s" "$VMESS_JSON_W" | b64enc)")
-    links_warp+=("hy2://$(urlenc "${HY2_PWD2}")@${host}:${PORT_HY2_OBFS_W}?insecure=1&allowInsecure=1&sni=${REALITY_SERVER}&alpn=h3&obfs=salamander&obfs-password=$(urlenc "${HY2_OBFS_PWD}")#hysteria2-obfs-warp")
-    links_warp+=("ss://$(printf "%s" "2022-blake3-aes-256-gcm:${SS2022_KEY}" | b64enc)@${host}:${PORT_SS2022_W}#ss2022-warp")
-    links_warp+=("ss://$(printf "%s" "aes-256-gcm:${SS_PWD}" | b64enc)@${host}:${PORT_SS_W}#ss-warp")
-    links_warp+=("tuic://${UUID}:$(urlenc "${UUID}")@${host}:${PORT_TUIC_W}?congestion_control=bbr&alpn=h3&insecure=1&allowInsecure=1&sni=${REALITY_SERVER}#tuic-v5-warp")
-    links_warp+=("anytls://$(urlenc "${ANYTLS_PWD}")@${host}:${PORT_ANYTLS_W}?insecure=1&sni=${REALITY_SERVER}#anytls-warp")
+    links_direct+=("vmess://$(printf "%s" "$VMESS_JSON" | b64enc)")
+  fi
+  if [[ "${ENABLE_HY2_OBFS:-true}" == "true" ]]; then
+    links_direct+=("hy2://$(urlenc "${HY2_PWD2}")@${host}:${PORT_HY2_OBFS}?insecure=1&allowInsecure=1&sni=${REALITY_SERVER}&alpn=h3&obfs=salamander&obfs-password=$(urlenc "${HY2_OBFS_PWD}")#hysteria2-obfs")
+  fi
+  if [[ "${ENABLE_SS2022:-true}" == "true" ]]; then
+    links_direct+=("ss://$(printf "%s" "2022-blake3-aes-256-gcm:${SS2022_KEY}" | b64enc)@${host}:${PORT_SS2022}#ss2022")
+  fi
+  if [[ "${ENABLE_SS:-true}" == "true" ]]; then
+    links_direct+=("ss://$(printf "%s" "aes-256-gcm:${SS_PWD}" | b64enc)@${host}:${PORT_SS}#ss")
+  fi
+  if [[ "${ENABLE_TUIC:-true}" == "true" ]]; then
+    links_direct+=("tuic://${UUID}:$(urlenc "${UUID}")@${host}:${PORT_TUIC}?congestion_control=bbr&alpn=h3&insecure=1&allowInsecure=1&sni=${REALITY_SERVER}#tuic-v5")
+  fi
+  if [[ "${ENABLE_ANYTLS:-true}" == "true" ]]; then
+    links_direct+=("anytls://$(urlenc "${ANYTLS_PWD}")@${host}:${PORT_ANYTLS}?insecure=1&sni=${REALITY_SERVER}#anytls")
   fi
 
-  echo -e "${C_BLUE}${C_BOLD}分享链接（$(( 10 + warp_on * 10 )) 个）${C_RESET}"
+  # WARP 节点：WARP 开启时按同一协议开关生成
+  if (( warp_on == 1 )); then
+    if [[ "${ENABLE_VLESS_REALITY:-true}" == "true" ]]; then
+      links_warp+=("vless://${UUID}@${host}:${PORT_VLESSR_W}?encryption=none&flow=xtls-rprx-vision&security=reality&sni=${RS_VRW}&fp=chrome&pbk=${REALITY_PUB}&sid=${REALITY_SID}&type=tcp#vless-reality-warp")
+    fi
+    if [[ "${ENABLE_VLESS_GRPCR:-true}" == "true" ]]; then
+      links_warp+=("vless://${UUID}@${host}:${PORT_VLESS_GRPCR_W}?encryption=none&security=reality&sni=${RS_GRW}&fp=chrome&pbk=${REALITY_PUB}&sid=${REALITY_SID}&type=grpc&serviceName=${GRPC_SERVICE}#vless-grpc-reality-warp")
+    fi
+    if [[ "${ENABLE_TROJAN_REALITY:-true}" == "true" ]]; then
+      links_warp+=("trojan://${UUID}@${host}:${PORT_TROJANR_W}?security=reality&sni=${RS_TRW}&fp=chrome&pbk=${REALITY_PUB}&sid=${REALITY_SID}&type=tcp#trojan-reality-warp")
+    fi
+    if [[ "${ENABLE_HYSTERIA2:-true}" == "true" ]]; then
+      links_warp+=("hy2://$(urlenc "${HY2_PWD}")@${host}:${PORT_HY2_W}?insecure=1&allowInsecure=1&sni=${REALITY_SERVER}#hysteria2-warp")
+    fi
+    if [[ "${ENABLE_VMESS_WS:-true}" == "true" ]]; then
+      local VMESS_JSON_W; VMESS_JSON_W=$(cat <<JSON
+{"v":"2","ps":"vmess-ws-warp","add":"${host}","port":"${PORT_VMESS_WS_W}","id":"${UUID}","aid":"0","net":"ws","type":"none","host":"","path":"${VMESS_WS_PATH}","tls":""}
+JSON
+      )
+      links_warp+=("vmess://$(printf "%s" "$VMESS_JSON_W" | b64enc)")
+    fi
+    if [[ "${ENABLE_HY2_OBFS:-true}" == "true" ]]; then
+      links_warp+=("hy2://$(urlenc "${HY2_PWD2}")@${host}:${PORT_HY2_OBFS_W}?insecure=1&allowInsecure=1&sni=${REALITY_SERVER}&alpn=h3&obfs=salamander&obfs-password=$(urlenc "${HY2_OBFS_PWD}")#hysteria2-obfs-warp")
+    fi
+    if [[ "${ENABLE_SS2022:-true}" == "true" ]]; then
+      links_warp+=("ss://$(printf "%s" "2022-blake3-aes-256-gcm:${SS2022_KEY}" | b64enc)@${host}:${PORT_SS2022_W}#ss2022-warp")
+    fi
+    if [[ "${ENABLE_SS:-true}" == "true" ]]; then
+      links_warp+=("ss://$(printf "%s" "aes-256-gcm:${SS_PWD}" | b64enc)@${host}:${PORT_SS_W}#ss-warp")
+    fi
+    if [[ "${ENABLE_TUIC:-true}" == "true" ]]; then
+      links_warp+=("tuic://${UUID}:$(urlenc "${UUID}")@${host}:${PORT_TUIC_W}?congestion_control=bbr&alpn=h3&insecure=1&allowInsecure=1&sni=${REALITY_SERVER}#tuic-v5-warp")
+    fi
+    if [[ "${ENABLE_ANYTLS:-true}" == "true" ]]; then
+      links_warp+=("anytls://$(urlenc "${ANYTLS_PWD}")@${host}:${PORT_ANYTLS_W}?insecure=1&sni=${REALITY_SERVER}#anytls-warp")
+    fi
+  fi
+
+  local total=$(( ${#links_direct[@]} + ${#links_warp[@]} ))
+  echo -e "${C_BLUE}${C_BOLD}分享链接（${total} 个）${C_RESET}"
   hr
-  echo -e "${C_CYAN}${C_BOLD}【直连节点（10）】${C_RESET}（vless-reality / vless-grpc-reality / trojan-reality / vmess-ws / hy2 / hy2-obfs / ss2022 / ss / tuic / anytls）"
+  echo -e "${C_CYAN}${C_BOLD}【直连节点（${#links_direct[@]}）】${C_RESET}"
   for l in "${links_direct[@]}"; do echo "  $l"; done
   hr
   if (( warp_on == 1 )); then
-    echo -e "${C_CYAN}${C_BOLD}【WARP 节点（10）】${C_RESET}（同上 10 种，带 -warp）"
-    echo -e "${C_DIM}说明：带 -warp 的 10 个节点走 Cloudflare WARP 出口，流媒体解锁更友好${C_RESET}"
+    echo -e "${C_CYAN}${C_BOLD}【WARP 节点（${#links_warp[@]}）】${C_RESET}"
+    echo -e "${C_DIM}说明：带 -warp 的节点走 Cloudflare WARP 出口，流媒体解锁更友好${C_RESET}"
     for l in "${links_warp[@]}"; do echo "  $l"; done
     hr
   else
-    echo -e "${C_DIM}WARP 已关闭：只部署/输出 10 个直连节点${C_RESET}"
+    echo -e "${C_DIM}WARP 已关闭：只输出已启用的直连节点${C_RESET}"
     hr
   fi
-  if [[ -n "${CRT_SHA256:-}" ]]; then
+  if [[ -n "${CRT_SHA256:-}" && "${ENABLE_HYSTERIA2:-true}" == "true" ]]; then
     echo -e "${C_YELLOW}📌 如果客户端的 hysteria2 已移除 allowInsecure（如 v2rayN / Xray-core 新版本），${C_RESET}"
     echo -e "${C_YELLOW}   请改用以下 pinnedPeerCertSha256 节点：${C_RESET}"
     echo "  hy2://$(urlenc "${HY2_PWD}")@${host}:${PORT_HY2}?sni=${REALITY_SERVER}&pcs=${CRT_SHA256}#hysteria2-pinnedPeerCertSha256"
-    (( warp_on == 1 )) && \
-    echo "  hy2://$(urlenc "${HY2_PWD}")@${host}:${PORT_HY2_W}?sni=${REALITY_SERVER}&pcs=${CRT_SHA256}#hysteria2-warp-pinnedPeerCertSha256"
+    if (( warp_on == 1 )); then
+      echo "  hy2://$(urlenc "${HY2_PWD}")@${host}:${PORT_HY2_W}?sni=${REALITY_SERVER}&pcs=${CRT_SHA256}#hysteria2-warp-pinnedPeerCertSha256"
+    fi
   fi
   hr
 }
@@ -1573,12 +1668,22 @@ JSON
 enable_bbr(){
   if sysctl net.ipv4.tcp_congestion_control 2>/dev/null | grep -q bbr; then
     info "BBR 已启用"
-  else
-    echo "net.core.default_qdisc=fq" >/etc/sysctl.d/99-bbr.conf
-    echo "net.ipv4.tcp_congestion_control=bbr" >>/etc/sysctl.d/99-bbr.conf
-    sysctl --system >/dev/null 2>&1 || true
-    info "已尝试开启 BBR（如内核不支持需自行升级）"
+    return 0
   fi
+  if ! sysctl net.ipv4.tcp_available_congestion_control 2>/dev/null | grep -qw bbr; then
+    err "内核未提供 bbr（net.ipv4.tcp_available_congestion_control 不含 bbr）"
+    return 1
+  fi
+  {
+    echo "net.core.default_qdisc=fq"
+    echo "net.ipv4.tcp_congestion_control=bbr"
+  } > /etc/sysctl.d/99-bbr.conf || { err "写入 /etc/sysctl.d/99-bbr.conf 失败"; return 1; }
+  sysctl --system >/dev/null 2>&1 || { err "sysctl --system 执行失败"; return 1; }
+  if ! sysctl net.ipv4.tcp_congestion_control 2>/dev/null | grep -qw bbr; then
+    err "配置已写入，但当前拥塞控制未生效（请检查内核/启动参数）"
+    return 1
+  fi
+  info "BBR 已启用并验证生效"
 }
 
 # ===== 显示状态与 banner =====
@@ -1599,7 +1704,7 @@ banner(){
   echo -e "系统加速状态：$(bbr_state)"
   echo -e "Sing-Box 启动状态：$(sb_service_state)"
   hr
-  echo -e "  ${C_BLUE}1)${C_RESET} 安装/部署（10 或 20 节点，按 WARP 可用性）"
+  echo -e "  ${C_BLUE}1)${C_RESET} 安装/部署（按已启用协议与 WARP 可用性）"
   echo -e "  ${C_GREEN}2)${C_RESET} 查看分享链接（IPv4）"
   echo -e "  ${C_GREEN}6)${C_RESET} 查看分享链接（IPv6）"
   echo -e "  ${C_GREEN}3)${C_RESET} 重启服务"
@@ -1652,8 +1757,12 @@ rotate_ports(){
 
 
 uninstall_all(){
-  # 防误删：SB_DIR 必须是预期路径，避免变量为空时 rm -rf 打到别的目录
-  [[ "$SB_DIR" == /opt/* ]] || die "拒绝删除非预期路径：$SB_DIR"
+  # 防误删：路径规范化后必须仍位于 /opt/ 和 /var/lib/ 预期目录
+  local sb_real root_real
+  sb_real="$(realpath -m "$SB_DIR" 2>/dev/null || printf '%s' "$SB_DIR")"
+  root_real="$(realpath -m "${SBP_ROOT:-/var/lib/sing-box-plus}" 2>/dev/null || printf '%s' "${SBP_ROOT:-/var/lib/sing-box-plus}")"
+  [[ "$sb_real" == /opt/* && "$sb_real" != "/opt" ]] || die "拒绝删除非预期路径：$SB_DIR"
+  [[ "$root_real" == /var/lib/* && "$root_real" != "/var/lib" ]] || die "拒绝删除非预期路径：${SBP_ROOT:-}"
 
   systemctl stop    "${SYSTEMD_SERVICE}" >/dev/null 2>&1 || true
   systemctl disable "${SYSTEMD_SERVICE}" >/dev/null 2>&1 || true
@@ -1697,6 +1806,7 @@ menu(){
       echo -e "${C_BLUE}[信息] 正在检查 sing-box 安装状态...${C_RESET}"
       # 任何一步失败都中止，不再带着半成品打印“部署完成”
       install_singbox        || die "sing-box 安装失败，部署中止"
+      load_env || true                                 # 先加载已有开关，避免 precheck 覆盖 env.conf
       precheck_warp_support  || true                  # 无 deb/rpm 系包管理器时自动关闭 WARP
       write_config           || die "生成 config.json 失败，部署中止"
       write_systemd          || die "写入 systemd 服务失败，部署中止"

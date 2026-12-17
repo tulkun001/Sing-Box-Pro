@@ -35,19 +35,24 @@ echo "[信息] 仓库：https://github.com/${SLUG}"
 echo "[信息] 下载主脚本 -> ${PWD}/${OUT}"
 
 fetch() { # fetch <URL>：匿名直链优先；失败且本机有令牌时走 GitHub API（私有仓库）
-  local url="$1" tok
+  local url="$1" tok cfg
   if command -v curl >/dev/null 2>&1; then
-    curl -fsSL --retry 2 --connect-timeout 10 -o "$OUT" "$url" 2>/dev/null && return 0
+    curl -fsSL --retry 2 --connect-timeout 10 --max-time 600 -o "$OUT" "$url" 2>/dev/null && return 0
     tok="$(gh_token)"; [ -n "$tok" ] || return 1
-    curl -fsSL --retry 2 --connect-timeout 10 -o "$OUT" \
-      -H "Authorization: Bearer ${tok}" \
+    cfg="$(mktemp)" || return 1
+    printf 'header = "Authorization: Bearer %s"\n' "$tok" > "$cfg"
+    local rc=0
+    curl -fsSL --retry 2 --connect-timeout 10 --max-time 600 -o "$OUT" \
+      --config "$cfg" \
       -H "Accept: application/vnd.github.raw" \
       -H "X-GitHub-Api-Version: 2022-11-28" \
-      "https://api.github.com/repos/${SLUG}/contents/sing-box-pro.sh?ref=${BRANCH}"
+      "https://api.github.com/repos/${SLUG}/contents/sing-box-pro.sh?ref=${BRANCH}" || rc=$?
+    rm -f "$cfg"
+    return $rc
   elif command -v wget >/dev/null 2>&1; then
-    wget -qO "$OUT" "$url" 2>/dev/null && return 0
+    wget -qO "$OUT" --timeout=30 --tries=2 "$url" 2>/dev/null && return 0
     tok="$(gh_token)"; [ -n "$tok" ] || return 1
-    wget -qO "$OUT" \
+    wget -qO "$OUT" --timeout=30 --tries=2 \
       --header="Authorization: Bearer ${tok}" \
       --header="Accept: application/vnd.github.raw" \
       --header="X-GitHub-Api-Version: 2022-11-28" \

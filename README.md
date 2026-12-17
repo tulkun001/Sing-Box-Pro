@@ -14,6 +14,7 @@
 - ✅ WARP 节点，将服务器 IP “变身” 为 Cloudflare 的中性出口，Gemini/Netflix/Disney+/YouTube 等流媒体解锁
 - ✅ 新增 AnyTLS 协议（直连 + WARP 各一个），抗流量分析能力更强
 - ✅ 分享链接末尾另附 2 条带 `pinnedPeerCertSha256` 的 Hysteria2 节点（直连 + WARP），适配 Xray-core v26.2.6+ 移除 `allowInsecure` 后的证书校验
+- ✅ 协议开关：`ENABLE_VLESS_REALITY`、`ENABLE_VLESS_GRPCR`、`ENABLE_TROJAN_REALITY`、`ENABLE_HYSTERIA2`、`ENABLE_VMESS_WS`、`ENABLE_HY2_OBFS`、`ENABLE_SS2022`、`ENABLE_SS`、`ENABLE_TUIC`、`ENABLE_ANYTLS` 可控制 inbound、防火墙、分享链接和节点计数
 
 ✨ 默认部署内容（WARP 可用时 20 个，不可用时 10 个）
 
@@ -85,14 +86,14 @@ bash sing-box-pro.sh
 
 ```
 =============================================================
- 🚀 Sing-Box-Pro 管理脚本 v4.8.3-pro.1 🚀
+ 🚀 Sing-Box-Pro 管理脚本 v4.8.4-pro.1 🚀
  脚本更新地址: https://github.com/tulkun001/Sing-Box-Pro
 
 =============================================================
 系统加速状态：已启用 BBR
 Sing-Box 启动状态：运行中
 =============================================================
-  1) 安装/部署（10 或 20 节点，按 WARP 可用性）
+  1) 安装/部署（按已启用协议与 WARP 可用性）
   2) 查看分享链接（IPv4）
   6) 查看分享链接（IPv6）
   3) 重启服务
@@ -123,6 +124,18 @@ Sing-Box 启动状态：运行中
 6. **卸载 → `8) 卸载`**
    - 停止服务、移除 systemd unit、删除 `/opt/sing-box`
    - 二进制与依赖缓存保留，彻底清理见文末「🧹 卸载」
+
+### 可选：按协议开关部署
+
+编辑 `/opt/sing-box/env.conf` 后将对应项设为 `false`，再执行菜单 `1) 安装/部署`：
+
+```bash
+ENABLE_VLESS_REALITY=false
+ENABLE_TUIC=false
+ENABLE_SS=false
+```
+
+支持开关：`ENABLE_VLESS_REALITY`、`ENABLE_VLESS_GRPCR`、`ENABLE_TROJAN_REALITY`、`ENABLE_HYSTERIA2`、`ENABLE_VMESS_WS`、`ENABLE_HY2_OBFS`、`ENABLE_SS2022`、`ENABLE_SS`、`ENABLE_TUIC`、`ENABLE_ANYTLS`。关闭后对应 inbound、防火墙端口、分享链接和 WARP 副本节点同步移除。
 
 ## 📱💻配置你的“乘客” (客户端设置) 
 

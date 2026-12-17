@@ -224,3 +224,28 @@ README 的「🔑 访问令牌（仓库为 Private，必读）」整节替换为
 8. **防火墙只增不减**：抽出 `fw_rules()` 统一生成 24 条 `port/proto`；新增 `close_firewall_ports()`，`rotate_ports()` 在清空端口前用 `mapfile` 记录旧规则，写入新配置后回收（ufw `delete allow` / firewalld `--remove-port` / iptables `-D`）。
 
 验证：`bash -n` 语法检查通过；离线用例 23 项全绿（`gen_port` 100 轮 ×20 端口无重复、`arch_map` 未知架构非零退出且不回落、`get_ip4` 内网告警走 stderr、`fw_rules` 24 条、菜单 1) 无 `set +e`、`harden_perm` 调用点齐全、`mk_cert` 生成含 SAN 的自签证书等）。未在真实 VPS 上执行部署。
+
+## 14. v4.8.4-pro.1：协议开关、安全配置解析与安装链加固（2026-12-17）
+
+按影响与紧急程度完成本轮优化：
+
+### P0：正确性与安全
+
+- **协议开关生效**：`ENABLE_VLESS_REALITY`、`ENABLE_VLESS_GRPCR`、`ENABLE_TROJAN_REALITY`、`ENABLE_HYSTERIA2`、`ENABLE_VMESS_WS`、`ENABLE_HY2_OBFS`、`ENABLE_SS2022`、`ENABLE_SS`、`ENABLE_TUIC`、`ENABLE_ANYTLS` 现在同时控制 `write_config()` 的 inbound、WARP 副本、`fw_rules()` 防火墙端口、`write_systemd()` 的 WARP 依赖、`print_links_grouped()` 的分享链接与节点计数。关闭的协议不再生成无效节点或暴露端口。
+- **配置解析安全**：`safe_source_env()` 改为白名单 `KEY=VALUE` 解析，不再 `source` 环境/凭据/端口文件；非法格式、未知键、任意命令注入直接拒绝。已用 `EVIL=$(touch ...)` 注入用例验证无命令执行。
+- **WARP 与公网地址失败处理**：WARP proxy 模式/连接失败不再被静默忽略，探针失败会断开；`get_ip4()` 不再把 `127.0.0.1` 写入分享链接，NAT/容器地址直接提示设置 `SBP_PUBLIC_IP`。
+- **卸载与令牌安全**：`uninstall_all()` 对 `SB_DIR`、`SBP_ROOT` 做路径规范化并限制在 `/opt/*`、`/var/lib/*`，防止误删；`install.sh` 的 Private fallback 使用临时 curl config 传递 Authorization，令牌不进入命令行，失败也清理临时文件。
+
+### P1：安装与可维护性
+
+- `install_singbox_binary()` 修正 `latest` API 路径、提取 `.tag_name` 生成正确资产地址，增加解压失败清理、安装后自检；`armv6l` 不再错误回落到 `armv7`，未知架构直接报错。
+- `enable_bbr()` 先检查内核可用拥塞控制，再写入并验证当前值，失败时给出明确提示。
+- `menu 1)` 先 `load_env` 再执行 WARP 预检；`write_config()` 的 WARP 自动降级仍保留 `WARP_AUTO_DISABLED` 恢复机制。
+- README 增加协议开关与配置路径说明，脚本头部/README 版本统一为 `v4.8.4-pro.1`。
+
+### 验证
+
+- `bash -n sing-box-pro.sh`、`bash -n install.sh`：通过。
+- WSL + jq 1.7.1 离线 harness：关闭 `ENABLE_VLESS_REALITY` / `ENABLE_TUIC`、关闭 WARP 时生成 8 个 inbound 和 8 条分享链接；开启 WARP 时生成对应 16 个节点及 `route` 中 `warp` 组。
+- `fw_rules()` 在协议关闭时不再输出对应端口；`safe_source_env()` 注入用例被拒绝且未创建目标文件。
+- 本轮为离线静态/模拟验证，未在真实 VPS 上重启生产服务。
