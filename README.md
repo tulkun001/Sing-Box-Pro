@@ -1,11 +1,9 @@
 ## 🚀 Sing-Box-Pro 一键搭建多协议节点（默认直连 10 + WARP 10）
 
-📦 默认开箱即用 20 个节点（直连 10 + WARP 10）；WARP 不可用时按已启用协议生成直连节点（默认 10 个），恢复后自动回到 WARP 节点。支持协议开关，实际节点数随开关调整。含端口一键切换、BBR 加速、分享链接导出等。更新记录见 [docs/CHANGES.md](docs/CHANGES.md)。
+📦 默认开箱即用 20 个节点（直连 10 + WARP 10）；WARP 不可用时按已启用协议生成直连节点（默认 10 个），恢复后自动回到 WARP 节点。支持协议开关，实际节点数随开关调整。含端口一键切换、BBR 加速、分享链接导出等。
 
-- ✅ 已适配 Sing-box v1.13.x（固定 v1.13.7）
 - ✅ 支持 WARP 出站（官方 warp-cli，更高兼容性，非 wgcf）
 - ✅ WARP 自动降级 / 自动恢复：`warp-cli` 不可用时只部署当前启用的直连协议并标记，恢复后下次部署自动尝试恢复 WARP
-- ✅ sing-box 二进制完整性校验：下载后对照本仓库 `SHA256SUMS` 校验，不一致直接中止，不装损坏或替换过的包
 - ✅ 配置原子写入 + `sing-box check` 预校验：坏配置不落盘，不会顶掉正在运行的服务
 - ✅ 并发锁：同一时间只允许一个实例运行，避免两个终端同时部署互相覆盖端口与凭据
 - ✅ 一键生成证书（自签），一键 systemd 托管
@@ -14,9 +12,9 @@
 - ✅ WARP 节点，将服务器 IP “变身” 为 Cloudflare 的中性出口，Gemini/Netflix/Disney+/YouTube 等流媒体解锁
 - ✅ 新增 AnyTLS 协议（直连 + WARP 各一个），抗流量分析能力更强
 - ✅ 启用 Hysteria2 且证书可用时，分享链接末尾另附带 `pinnedPeerCertSha256` 的直连节点与（若开启 WARP）WARP 节点，适配 Xray-core v26.2.6+ 移除 `allowInsecure` 后的证书校验
-- ✅ 协议开关：`ENABLE_VLESS_REALITY`、`ENABLE_VLESS_GRPCR`、`ENABLE_TROJAN_REALITY`、`ENABLE_HYSTERIA2`、`ENABLE_VMESS_WS`、`ENABLE_HY2_OBFS`、`ENABLE_SS2022`、`ENABLE_SS`、`ENABLE_TUIC`、`ENABLE_ANYTLS` 可控制 inbound、WARP 副本、防火墙、分享链接和节点计数
 
-✨ 默认部署内容（全部协议开启时：WARP 可用 20 个，不可用 10 个；关闭协议开关后相应减少）
+
+✨ 默认部署内容（20个节点）
 
 直连 10：
 
@@ -33,13 +31,10 @@
 
 WARP 10：（同上 10 种，出站经 Cloudflare WARP）WARP 不可用时这一组不生成，也不会出现在分享链接里。
 
-若在 `/opt/sing-box/env.conf` 中关闭部分协议，直连节点、WARP 副本、防火墙端口和分享链接会同步减少，实际节点数不再固定为 10 或 20。
-
 WARP 出站更利于流媒体解锁与回程质量。
 
 ⚠️注意：Shadowsocks 2022 和 Shadowsocks 协议可能容易被封，不推荐使用。
 
-关于 AnyTLS：这是 sing-box v1.12 起加入的新协议，使用标准 TLS 流量伪装，并通过 Padding 抵抗流量分析。客户端需要 sing-box 1.12+、Mihomo（Clash.Meta）较新版本、Hiddify 较新版本，老版本 v2rayN / Shadowrocket 可能不支持。
 
 ## 📢支持系统
 
@@ -96,7 +91,7 @@ bash sing-box-pro.sh
 系统加速状态：已启用 BBR
 Sing-Box 启动状态：运行中
 =============================================================
-  1) 安装/部署（按已启用协议与 WARP 可用性）
+  1) 安装/部署
   2) 查看分享链接（IPv4）
   6) 查看分享链接（IPv6）
   3) 重启服务
@@ -186,30 +181,6 @@ ENABLE_SS=false
    - **Quantumult X**：启用右上角的开关。
 4. **测试连接**：浏览器访问 <https://www.google.com> 确认。
 
-
-## 依赖版本
-
-| 依赖 | 版本 / tag | 来源 |
-|---|---|---|
-| sing-box | `v1.13.7` | 本仓库 Release tag `v1.13.7`（含 `SHA256SUMS`，安装时校验） |
-| jq（静态兜底） | `jq-1.7.1` | 本仓库 Release tag `jq-1.7.1` |
-| wgcf（历史兼容） | `wgcf` | 本仓库 Release tag `wgcf`；v4.8.3 起已移除安装逻辑，仅卸载时清理残留 |
-| cloudflare-warp | `warp` | 本仓库 Release tag `warp`（.deb / .rpm，当前安装流程不做 SHA256 校验） |
-
-## 🔒 资产完整性
-
-sing-box 二进制从本仓库 Release 下载；安装时会尝试取同目录的 `SHA256SUMS` 并比对当前 sing-box 包。拿不到清单会明确警告并跳过，比对不一致则中止部署（不会装上一个受损或被替换的包）。WARP 包同样来自本仓库 Release，但当前安装流程不做 SHA256 校验。
-
-手动核验：
-
-```bash
-curl -fsSLO https://github.com/tulkun001/Sing-Box-Pro/releases/download/v1.13.7/SHA256SUMS
-curl -fsSLO https://github.com/tulkun001/Sing-Box-Pro/releases/download/v1.13.7/sing-box-1.13.7-linux-amd64.tar.gz
-sha256sum -c SHA256SUMS --ignore-missing
-```
-
-清单里的 4 个包与上游 `SagerNet/sing-box` v1.13.7 同名资产在 GitHub 记录的 digest 一致（详见该 Release 说明页的「资产完整性」表格），因此同时覆盖传输损坏、链路替换与仓库侧误替换。
-
 ## ⚙️ 可选环境变量
 
 一般不用设，需要时在命令前加：
@@ -270,6 +241,36 @@ WARP 报 `illegal base64 data` 时（旧 wgcf 值）：
 rm -f /opt/sing-box/warp.env /opt/sing-box/wgcf/wgcf-profile.conf
 bash sing-box-pro.sh    # 重新选择 1) 安装/部署
 ```
+
+### WARP 提示「注册失败 / 客户端不可用」
+
+看到以下日志时，表示 `warp-cli registration new` 没有完成注册，脚本随后自动降级为仅直连节点，**不是 sing-box 安装失败**：
+
+```text
+[错误] WARP 注册失败，请手动运行：warp-cli registration new
+[警告] WARP 客户端不可用，自动降级为仅直连节点
+```
+
+脚本会写入 `ENABLE_WARP=false`、`WARP_AUTO_DISABLED=1`，本次只生成已启用的直连协议；WARP 恢复后再次执行 `1) 安装/部署` 会重新尝试。
+
+常见原因：
+
+- `warp-svc` 没有正常启动，`warp-cli` 连不上后台 daemon（容器、LXC、无 systemd 环境较常见）。
+- TOS 确认没有完成，或当前 `warp-cli` 版本要求使用 `--accept-tos`。
+- 服务器到 Cloudflare 注册接口的网络或 DNS 不通。
+- 系统中存在旧的、损坏的 WARP 注册状态。
+- `warp-cli` 与当前系统或依赖不匹配。
+
+脚本在注册阶段隐藏了 `warp-cli` 的原始报错，排查时可手动查看：
+
+```bash
+systemctl status warp-svc --no-pager
+journalctl -u warp-svc -n 100 --no-pager
+warp-cli --accept-tos registration show
+warp-cli --accept-tos registration new
+```
+
+注册成功后重新执行菜单 `1) 安装/部署`，脚本会再次检测并尝试恢复 WARP。
 
 
 ## 🧹 卸载
