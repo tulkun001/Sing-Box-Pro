@@ -135,6 +135,10 @@ ENABLE_SS=false
 
 支持开关：`ENABLE_VLESS_REALITY`、`ENABLE_VLESS_GRPCR`、`ENABLE_TROJAN_REALITY`、`ENABLE_HYSTERIA2`、`ENABLE_VMESS_WS`、`ENABLE_HY2_OBFS`、`ENABLE_SS2022`、`ENABLE_SS`、`ENABLE_TUIC`、`ENABLE_ANYTLS`。关闭后对应 inbound、防火墙端口、分享链接和 WARP 副本节点同步移除。
 
+# 生成的链接（示例）
+
+Snipaste_2026-12-19_19-51-24.png
+
 ## 📱💻配置你的“乘客” (客户端设置) 
 
 现在服务器已经搭建好了，我们需要在你的设备上安装客户端，并用刚刚获取的配置信息连接到服务器。
